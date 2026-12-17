@@ -246,6 +246,11 @@ export function calibrateFromCorners(c: Corners, width: number, height: number, 
   return calibrateCamera(cornerCorrespondences(c, width, height), width, height, opts);
 }
 
+/** Rebuilds a camera from a saved pose (as the scene file keeps it): focal length in pixels, rotation R and translation t. */
+export function cameraFromPose(width: number, height: number, f: number, R: Mat3, t: Vec3): CourtCamera {
+  return makeCamera(width, height, f, R, t, 'solved', 0);
+}
+
 /** Builds a camera from where it is and what it looks at, for tests and for the virtual "45 degree" view of the dashboard. */
 export function lookAtCamera(opts: { width: number; height: number; fOverW: number; eye: CourtPoint; target: CourtPoint }): CourtCamera {
   const eye = toWorld(opts.eye);

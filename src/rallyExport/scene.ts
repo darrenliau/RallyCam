@@ -2,7 +2,7 @@ import { COURT_L, COURT_W, type Corners } from '../analysis/court';
 import type { OverlaySnapshot, ShotRecord } from '../analysis/overlay';
 import type { MatchConfig, Rally, Side } from '../engine/types';
 import { detectAudioEvents, fuseContacts, waveformPeaks, type AudioEvent, type Contact } from './audioHits';
-import { calibrateFromCorners, courtPoint, distance, type CalibrateOptions, type CourtCamera, type CourtPoint } from './camera';
+import { calibrateFromCorners, cameraFromPose, courtPoint, distance, type CalibrateOptions, type CourtCamera, type CourtPoint } from './camera';
 import { fitFlight, type FlightFit, type FlightInput, type HitHeight } from './flight';
 
 /**
@@ -14,7 +14,11 @@ export interface AnalysisScene {
   version: 1;
   session: string;
   video: { width: number; height: number; fps: number; duration: number };
-  camera: { f: number; hfovDeg: number; position: CourtPoint; focalSource: CourtCamera['focalSource']; rmsPx: number } | null;
+  camera: {
+    f: number; hfovDeg: number; position: CourtPoint; focalSource: CourtCamera['focalSource']; rmsPx: number;
+    /** The pose, so a renderer can project court points into the video (cameraFromPose). */
+    R: CourtCamera['R']; t: CourtCamera['t'];
+  } | null;
   players: ScenePlayer[];
   /** Floor positions over time, court metres, one entry per player (null = not seen). */
   playerTracks: { t: number; pos: ({ x: number; y: number } | null)[] }[];
@@ -198,7 +202,7 @@ export function buildScene(input: SceneInput): AnalysisScene {
     version: 1,
     session: input.session,
     video: input.video,
-    camera: cam ? { f: cam.f, hfovDeg: cam.hfovDeg, position: cam.position, focalSource: cam.focalSource, rmsPx: cam.rmsPx } : null,
+    camera: cam ? { f: cam.f, hfovDeg: cam.hfovDeg, position: cam.position, focalSource: cam.focalSource, rmsPx: cam.rmsPx, R: cam.R, t: cam.t } : null,
     players,
     playerTracks,
     rallies,
@@ -206,6 +210,12 @@ export function buildScene(input: SceneInput): AnalysisScene {
     contacts,
     audio,
   };
+}
+
+/** The real camera of a scene, to project court points into the video; null when the scene has none. */
+export function sceneCamera(scene: AnalysisScene): CourtCamera | null {
+  const c = scene.camera;
+  return c ? cameraFromPose(scene.video.width, scene.video.height, c.f, c.R, c.t) : null;
 }
 
 /** What the header says. */

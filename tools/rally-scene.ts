@@ -120,6 +120,8 @@ const scene = buildScene({
   session: flag('--session') ?? 'OFFLINE',
   video: { width, height, fps, duration: to - from },
   config, corners, rallies, shots, shuttle: sightings, audio,
+  // 50 slices a second, so the renderer's scrolling sound strip stays sharp
+  waveformBins: Math.max(600, Math.round((to - from) * 50)),
 });
 
 const cam = scene.camera;
