@@ -57,7 +57,7 @@ Corners are fractions of the uploaded video's frame (as the app saves them). Sid
 - **Not run yet: the models and Modal itself.** This environment has no GPU, no Modal account and not the TrackNetV3 checkpoints.
   The first `modal run` on a real recording is the test of `shuttle.py`, `players.py` and the image.
 - Untuned: the keypoint confidence mapping (convert.py), and the tracker's settings at 15 looks a second.
-- The clean copy has no sound yet: CaptureController writes video only there. Add the audio track before relying on the hit sounds.
+- The clean copy has the recording's sound from builds after phase C (CaptureController writes the microphone's samples to both files). Clean copies recorded before that are picture only: no hit sounds for them.
 
 ## Next
 Storage (Cloudflare R2) with signed upload URLs, the job API and accounts (Supabase), a push when results are ready, and the app's

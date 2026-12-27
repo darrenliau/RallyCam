@@ -49,6 +49,8 @@ export const canExportAnalysisOnDevice = Platform.OS === 'ios' && typeof RallyCa
  */
 export async function exportAnalysisVideo(opts: {
   videoUri: string;
+  /** Where the sound comes from if `videoUri` has none (the main video, when making it from a clean copy). */
+  soundUri?: string | null;
   match: MatchRecord;
   overlay: OverlayData | null;
   from?: number;
@@ -62,7 +64,7 @@ export async function exportAnalysisVideo(opts: {
   const out = new File(Paths.cache, `${opts.match.id}-analysis.mp4`);
   const sub = RallyCamExport.addListener('onProgress', (e) => opts.onProgress(e.progress));
   try {
-    return await RallyCamExport.exportAnalysis(opts.videoUri, gameFile.uri, out.uri, opts.from ?? 0, opts.to ?? 0);
+    return await RallyCamExport.exportAnalysis(opts.videoUri, gameFile.uri, out.uri, opts.from ?? 0, opts.to ?? 0, opts.soundUri ?? '');
   } finally {
     sub.remove();
     try { gameFile.delete(); } catch { /* cache files are cleaned up by the system anyway */ }
