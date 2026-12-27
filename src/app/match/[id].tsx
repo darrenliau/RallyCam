@@ -13,7 +13,7 @@ import { Button, Card, Label, Stat } from '../../components/ui';
 import { MatchOverlay } from '../../components/MatchOverlay';
 import { buildAss } from '../../export/ass';
 import { cancelExport, canExportOnDevice, exportVideoWithOverlay } from '../../export/nativeExport';
-import { baseName, shareOverlayFile, shareVideoFile } from '../../export/shareFiles';
+import { baseName, shareGameData, shareOverlayFile, shareVideoFile } from '../../export/shareFiles';
 import { analysisVideoUriFor, extensionOf, fileBytes, fileExists, formatBytes, keepFile, removeFile, shuttleLogUriFor, videosFolderStats } from '../../export/storage';
 import * as Sharing from 'expo-sharing';
 import { ScoreChart } from '../../components/ScoreChart';
@@ -288,6 +288,15 @@ export default function MatchReview() {
           <Button kind="ghost" label="Delete clean copy" onPress={() => { removeFile(analysisVideoUriFor(match.id)); reload(); }} />
         </Card>
       )}
+      <Card style={{ gap: 6 }}>
+        <Label>Game data</Label>
+        <Text style={s.muted}>
+          The points, the players' positions and the named shots saved during this game, as one file (JSON). Send it with the clean copy to
+          build the rally analysis video on a computer, or to analyse the game on the server.
+          {overlay?.corners ? '' : ' The court was not set for this game, so the server cannot analyse it.'}
+        </Text>
+        <Button kind="ghost" label="Share game data (JSON)" onPress={() => shareGameData(match, overlay).catch(() => {})} />
+      </Card>
       {fileExists(shuttleLogUriFor(match.id)) && (
         <Card style={{ gap: 6 }}>
           <Label>Shuttle tracker log</Label>

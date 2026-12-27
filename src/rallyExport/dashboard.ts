@@ -492,7 +492,7 @@ function drawAudio(ctx: Ctx2D, scene: AnalysisScene, frame: FrameState) {
     // legend
     let lx = r.x + r.w - 10;
     for (const [color, name] of Object.values(kinds).reverse()) {
-      const w = 5.6 * name.length; // about the width of 9px capitals
+      const w = 6.4 * name.length; // a little over the width of 9px capitals
       label(ctx, name, lx, r.y + 13, '9px sans-serif', COLORS.dim, 'right');
       ctx.fillStyle = color;
       ctx.fillRect(lx - w - 11, r.y + 9, 7, 7);

@@ -62,7 +62,8 @@ function videoFrames(start: number, duration: number) {
     waiting.splice(0).forEach((f) => f());
   });
   dec.stdout.on('end', () => { ended = true; waiting.splice(0).forEach((f) => f()); });
-  dec.stderr.on('data', (d) => process.stderr.write(d));
+  let stopped = false;
+  dec.stderr.on('data', (d) => { if (!stopped) process.stderr.write(d); });
   return {
     async next(): Promise<Buffer | null> {
       while (buf.length < size && !ended) {
@@ -76,7 +77,7 @@ function videoFrames(start: number, duration: number) {
       return Buffer.from(f);
     },
     /** Stops the decoder at once (ffmpeg blocked on a full pipe would not finish on a polite SIGTERM). */
-    stop() { dec.stdout.destroy(); dec.kill('SIGKILL'); },
+    stop() { stopped = true; dec.stdout.destroy(); dec.kill('SIGKILL'); },
   };
 }
 

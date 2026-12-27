@@ -483,3 +483,11 @@ The aim is an export laid out like a broadcast "rally analysis" view: the video,
 - **Speed** (4 CPUs): 190 frames a second without video (a 20 s rally in 3 s), 44 with a video decoded into the panel, i.e. faster than real time either way.
 - **Checked**: on the `new.coreml` track (first 3 minutes) and, for the video and sound path, on a synthetic clip whose burned-in clock matches the dashboard's clock and frame number. **Not yet checked on a real recording with players and sound**: the `new` track has neither, so the pins, the rings at the feet and the hit peaks have only been seen on test data. Many of that track's "shots" are fragments (see phase A), so the labels run up fast (A19 inside one rally).
 
+
+## Game data from the phone, for the analysis video
+The game screen has **Share game data (JSON)** (`src/export/gameData.ts`): one file with the game's config, court corners, every point, the overlay saved while recording (the players' floor positions every 0.25 s and the named shots) and the duration. It is a superset of the server worker's `game.json` (`GameUpload`), so the same file can be uploaded there. To make the rally analysis video on a computer from a real game:
+
+    npx tsx tools/game-scene.ts game.json --video clean.mp4 [--track clean_ball.csv] --out scene.json
+    npx tsx tools/rally-render.ts scene.json --video clean.mp4 --rally 1 --out rally1.mp4
+
+Send the clean copy (Settings > Keep a clean copy) with it; `--track` is a TrackNet-style shuttle track of that video (`phase0/tools/run-coreml-video.sh`). Without a track the flights come from where the hitter stood and where the shuttle landed only. The phone's shuttle log is not used, as it is timed on the camera's clock, not the video's. `game-scene` warns when the court was not set, players or shot types were off, auto-framing was on, or the video's shape differs from the recording's. Checked end to end on a synthetic game only; the button needs a new build of the app.
