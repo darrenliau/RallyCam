@@ -51,7 +51,8 @@
     "web": "expo start --web",
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
-    "build:worker": "esbuild tools/server-analysis.ts --bundle --platform=node --target=node22 --outfile=server/worker/dist/server-analysis.js"
+    "build:worker": "esbuild tools/server-analysis.ts --bundle --platform=node --target=node22 --outfile=server/worker/dist/server-analysis.js",
+    "build:dashboard": "esbuild src/rallyExport/runtime.ts --bundle --format=iife --platform=neutral --target=es2020 --legal-comments=none --log-level=warning --outfile=modules/rallycam-export/ios/DashboardRuntime.js"
   },
   "private": true
 }

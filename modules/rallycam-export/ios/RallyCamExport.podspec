@@ -21,5 +21,7 @@ Pod::Spec.new do |s|
 
   s.source_files = "**/*.{h,m,mm,swift,hpp,cpp}"
   # The shuttle model, if it has been added to Models/ (see Models/README.md), is packed in a resource bundle and found at run time
-  s.resource_bundles = { 'RallyCamModels' => ['Models/*'] }
+  # The rally-analysis dashboard (src/rallyExport, bundled by `npm run build:dashboard`), run by DashboardExporter.swift in JavaScriptCore
+  s.resource_bundles = { 'RallyCamModels' => ['Models/*'], 'RallyCamDashboard' => ['DashboardRuntime.js'] }
+  s.frameworks = 'JavaScriptCore'
 end

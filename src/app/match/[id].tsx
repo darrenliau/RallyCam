@@ -12,7 +12,7 @@ import { longestRun, progression, rallyStats } from '../../engine/stats';
 import { Button, Card, Label, Stat } from '../../components/ui';
 import { MatchOverlay } from '../../components/MatchOverlay';
 import { buildAss } from '../../export/ass';
-import { cancelExport, canExportOnDevice, exportVideoWithOverlay } from '../../export/nativeExport';
+import { cancelExport, canExportAnalysisOnDevice, canExportOnDevice, exportAnalysisVideo, exportVideoWithOverlay } from '../../export/nativeExport';
 import { baseName, shareGameData, shareOverlayFile, shareVideoFile } from '../../export/shareFiles';
 import { analysisVideoUriFor, extensionOf, fileBytes, fileExists, formatBytes, keepFile, removeFile, shuttleLogUriFor, videosFolderStats } from '../../export/storage';
 import * as Sharing from 'expo-sharing';
@@ -41,6 +41,11 @@ export default function MatchReview() {
   const [playMs, setPlayMs] = useState(0);
   const [exporting, setExporting] = useState<number | null>(null); // null = not exporting, else 0..1
   const [exportError, setExportError] = useState<string | null>(null);
+  // The rally-analysis video (phase C): progress 0..1 while it is made, the rally chosen (0 = whole game), the result.
+  const [analysis, setAnalysis] = useState<number | null>(null);
+  const [analysisRally, setAnalysisRally] = useState(1);
+  const [analysisMade, setAnalysisMade] = useState<{ uri: string; notes: string[]; what: string } | null>(null);
+  const [analysisError, setAnalysisError] = useState<string | null>(null);
   useEffect(() => { getOverlay(id).then(setOverlay); }, [id]);
 
   // Makes the video with the overlay drawn into it. Used by the button and, right after a game, automatically.
@@ -68,6 +73,34 @@ export default function MatchReview() {
       if (!message.includes('cancelled')) setExportError(message);
     }
   }, [match, overlay, reload]);
+
+  // The clean copy is used when there is one: the other video has the score and tags drawn into it.
+  const startAnalysis = useCallback(async (rallyNumber: number) => {
+    if (!match) return;
+    const clean = analysisVideoUriFor(match.id);
+    const videoUri = fileExists(clean) ? clean : match.videoUri;
+    if (!videoUri) return;
+    const timed = match.state.rallies.filter((r) => r.startMs != null && r.endMs != null);
+    const r = rallyNumber > 0 ? timed[rallyNumber - 1] : undefined;
+    setAnalysisError(null);
+    setAnalysisMade(null);
+    setAnalysis(0);
+    try {
+      const made = await exportAnalysisVideo({
+        videoUri, match, overlay,
+        from: r ? Math.max(0, r.startMs! / 1000 - 2) : 0,
+        to: r ? r.endMs! / 1000 + 2 : 0,
+        onProgress: setAnalysis,
+      });
+      const name = r ? `${match.id}-analysis-rally${rallyNumber}.mp4` : `${match.id}-analysis.mp4`;
+      setAnalysisMade({ uri: keepFile(made.uri, name), notes: made.notes, what: r ? `rally ${rallyNumber}` : 'the whole game' });
+      setAnalysis(null);
+    } catch (e) {
+      setAnalysis(null);
+      const message = e instanceof Error ? e.message : String(e);
+      if (!message.includes('cancelled')) setAnalysisError(message);
+    }
+  }, [match, overlay]);
 
   const autoStarted = useRef(false);
   useEffect(() => {
@@ -199,12 +232,58 @@ export default function MatchReview() {
           ) : (
             <>
               <Text style={s.muted}>Makes a new 30 frames per second video with the overlay drawn into it.</Text>
-              <Button label="Save video with overlay" onPress={() => startExport(true)} />
+              <Button label="Save video with overlay" onPress={() => analysis == null && startExport(true)} />
             </>
           )}
           {exportError && <Text style={[s.muted, { color: colors.red }]}>Could not make it: {exportError}. The original video and the in-app overlay are still here.</Text>}
         </Card>
       )}
+
+      {hasVideo && canExportAnalysisOnDevice && (() => {
+        const timedRallies = state.rallies.filter((r) => r.startMs != null && r.endMs != null).length;
+        const rallyShown = Math.min(Math.max(1, analysisRally), Math.max(1, timedRallies));
+        const busy = exporting != null;
+        return (
+          <Card style={{ gap: 8 }}>
+            <Label>Rally analysis video</Label>
+            {analysis != null ? (
+              <>
+                <Text style={s.muted}>{analysis < 0.02 ? 'Working out the shots, the 3D flights and the hits in the sound…' : 'Drawing the analysis around each frame. Keep the app open.'}</Text>
+                <View style={s.barBack}><View style={[s.barFill, { width: `${Math.round(analysis * 100)}%` }]} /></View>
+                <Text style={s.muted}>{Math.round(analysis * 100)}%</Text>
+                <Button kind="ghost" label="Cancel" onPress={() => cancelExport()} />
+              </>
+            ) : (
+              <>
+                <Text style={s.muted}>
+                  The video with a 3D view of each shot's flight, a top view, the shot's height, speed and net clearance, and the sound with the hits marked.
+                  {fileExists(analysisVideoUriFor(match.id)) ? ' Made from the clean copy.' : ' There is no clean copy of this game, so the score and tags drawn into the video show too.'}
+                  {overlay?.corners ? '' : ' The court was not set for this game, so there is no 3D view.'}
+                </Text>
+                {timedRallies > 0 && (
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                    <Button kind="ghost" label="‹" onPress={() => setAnalysisRally(Math.max(1, rallyShown - 1))} />
+                    <Text style={[s.muted, { flex: 1, textAlign: 'center' }]}>Rally {rallyShown} of {timedRallies}</Text>
+                    <Button kind="ghost" label="›" onPress={() => setAnalysisRally(Math.min(timedRallies, rallyShown + 1))} />
+                  </View>
+                )}
+                <View style={{ flexDirection: 'row', gap: 8 }}>
+                  {timedRallies > 0 && <Button label={`Make rally ${rallyShown}`} style={{ flex: 1 }} onPress={() => !busy && startAnalysis(rallyShown)} />}
+                  <Button kind="ghost" label="Make whole game" style={{ flex: 1 }} onPress={() => !busy && startAnalysis(0)} />
+                </View>
+                {busy && <Text style={s.muted}>Wait for the overlay video to finish first.</Text>}
+              </>
+            )}
+            {analysisMade && analysis == null && (
+              <>
+                <Text style={s.muted}>Made for {analysisMade.what}.{analysisMade.notes.length ? ` ${analysisMade.notes.join(' ')}` : ''}</Text>
+                <Button label="Share analysis video" onPress={() => Sharing.shareAsync(analysisMade.uri, { mimeType: 'video/mp4', dialogTitle: 'Rally analysis video' }).catch(() => {})} />
+              </>
+            )}
+            {analysisError && <Text style={[s.muted, { color: colors.red }]}>Could not make it: {analysisError}</Text>}
+          </Card>
+        );
+      })()}
 
       {hasVideo && overlay && (
         <Card style={{ gap: 8 }}>

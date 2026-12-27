@@ -177,6 +177,14 @@ export interface DrawOptions {
   hasVideo?: boolean;
 }
 
+// The views depend only on the layout (and the camera), so they are worked out once: on the phone the dashboard runs without a JIT.
+const viewCache = new WeakMap<object, CourtView>();
+function cached(key: object, make: () => CourtView): CourtView {
+  let v = viewCache.get(key);
+  if (!v) { v = make(); viewCache.set(key, v); }
+  return v;
+}
+
 /** Draws everything but the video picture itself. Call it after putting the frame into LAYOUT.video. */
 export function drawDashboard(ctx: Ctx2D, scene: AnalysisScene, frame: FrameState, opts: DrawOptions = {}): void {
   if (!opts.hasVideo) {
@@ -327,13 +335,13 @@ function drawVideoPanel(ctx: Ctx2D, frame: FrameState, opts: DrawOptions) {
       ctx.beginPath();
       ctx.rect(r.x, r.y, r.w, r.h);
       ctx.clip();
-      drawCourt(ctx, videoView(cam, r), { withNet: true, lineWidth: 1 });
+      drawCourt(ctx, cached(cam, () => videoView(cam, r)), { withNet: true, lineWidth: 1 });
       ctx.restore();
     }
     label(ctx, 'NO VIDEO · COURT AS THE CAMERA SAW IT', r.x + r.w / 2, r.y + r.h - 16, 'bold 11px sans-serif', COLORS.dim, 'center');
   }
   if (cam) {
-    const view = videoView(cam, r);
+    const view = cached(cam, () => videoView(cam, r));
     ctx.save();
     ctx.beginPath();
     ctx.rect(r.x, r.y, r.w, r.h);
@@ -367,7 +375,7 @@ function drawVideoPanel(ctx: Ctx2D, frame: FrameState, opts: DrawOptions) {
 function drawFlight(ctx: Ctx2D, scene: AnalysisScene, frame: FrameState) {
   const r = LAYOUT.flight;
   panel(ctx, r, 'FLIGHT / 45 DEG');
-  const view = flightView(r);
+  const view = cached(r, () => flightView(r));
   drawCourt(ctx, view, { floor: true, withNet: true });
   // player pins: a stalk from the floor and a numbered head
   for (const p of frame.players) {
@@ -404,7 +412,7 @@ function drawFlight(ctx: Ctx2D, scene: AnalysisScene, frame: FrameState) {
 function drawTop(ctx: Ctx2D, frame: FrameState) {
   const r = LAYOUT.top;
   panel(ctx, r, 'COURT / TOP VIEW');
-  const view = topView(r);
+  const view = cached(r, () => topView(r));
   drawCourt(ctx, view, { floor: true });
   if (frame.shot) {
     ctx.strokeStyle = COLORS.shuttle;

@@ -16,7 +16,7 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { parseTracknetCsv } from '../src/analysis/tracknetCsv';
 import type { GameExport } from '../src/export/gameData';
-import { buildScene } from '../src/rallyExport/scene';
+import { sceneFromGame } from '../src/rallyExport/fromGame';
 
 const args = process.argv.slice(2);
 const flag = (name: string) => { const i = args.indexOf(name); return i >= 0 ? args[i + 1] : undefined; };
@@ -40,11 +40,6 @@ const fps = fd ? fn / fd : 30;
 const duration = Number(probe.format?.duration);
 
 const warn: string[] = [];
-if (!game.corners) warn.push('The court was not set for this game: no camera, so no 3D flights.');
-if (overlay && Math.abs(overlay.frameAspect - width / height) > 0.02) warn.push(`The video is ${(width / height).toFixed(2)}:1 but the game was recorded at ${overlay.frameAspect.toFixed(2)}:1; the court corners may not line up.`);
-if (overlay?.framing) warn.push(`Auto-framing (${overlay.framing}) was on: if this video is the framed one, the court moves in it and the 3D view will be off.`);
-if (!overlay?.snapshots.length) warn.push('No player positions were saved (players were not tracked).');
-if (!overlay?.shots?.length) warn.push('No named shots were saved (shot types were off): no flights.');
 
 // the shuttle, in video pixels on the video clock
 let shuttle: { t: number; x: number; y: number }[] | undefined;
@@ -67,18 +62,8 @@ try {
 }
 
 const t0 = Date.now();
-const scene = buildScene({
-  session: game.session.slice(0, 12).toUpperCase(),
-  video: { width, height, fps, duration },
-  config: game.config,
-  corners: game.corners,
-  snapshots: overlay?.snapshots,
-  shots: overlay?.shots,
-  rallies: game.recorded.rallies,
-  shuttle,
-  audio,
-  waveformBins: Math.max(600, Math.round(duration * 50)),
-});
+const { scene, notes } = sceneFromGame({ game, video: { width, height, fps, duration }, audio, shuttle });
+warn.push(...notes);
 
 for (const w of warn) console.warn(`Note: ${w}`);
 const cam = scene.camera;
