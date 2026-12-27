@@ -1,0 +1,42 @@
+# Starts an Xcode Cloud build (and so a TestFlight upload, if the workflow has that post-action), or lists the Xcode Cloud
+# workflows to find the id to store. Run it from the Actions tab, or through the GitHub API (workflow_dispatch).
+# Secrets (Settings > Secrets and variables > Actions): ASC_KEY_ID, ASC_ISSUER_ID, ASC_PRIVATE_KEY (the .p8 file's text) and
+# XCODE_CLOUD_WORKFLOW_ID (from a "list" run). See .github/scripts/xcode_cloud.py.
+name: Xcode Cloud
+
+on:
+  workflow_dispatch:
+    inputs:
+      action:
+        description: start a build, or list the workflows and their ids
+        type: choice
+        options: [start, list]
+        default: start
+      branch:
+        description: branch to build
+        default: main
+
+permissions:
+  contents: read
+
+jobs:
+  xcode-cloud:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: .github/scripts
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install "pyjwt[crypto]==2.10.1"
+      - name: ${{ inputs.action }} on ${{ inputs.branch }}
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_PRIVATE_KEY: ${{ secrets.ASC_PRIVATE_KEY }}
+          XCODE_CLOUD_WORKFLOW_ID: ${{ secrets.XCODE_CLOUD_WORKFLOW_ID }}
+          ACTION: ${{ inputs.action }}
+          BRANCH: ${{ inputs.branch }}
+        run: python .github/scripts/xcode_cloud.py "$ACTION" --branch "$BRANCH"
