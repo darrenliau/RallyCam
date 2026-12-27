@@ -3,6 +3,7 @@ import ExpoModulesCore
 /// JavaScript side: modules/rallycam-export/src/index.ts
 public class RallyCamExportModule: Module {
   private var exporter: OverlayExporter?
+  private var analysisExporter: DashboardExporter?
 
   public func definition() -> ModuleDefinition {
     Name("RallyCamExport")
@@ -43,8 +44,41 @@ public class RallyCamExportModule: Module {
       )
     }
 
+    // exportAnalysis(videoUri, gameUri, outUri, from, to) -> { uri, notes }
+    // The rally-analysis video (phase C, DashboardExporter.swift). The game file is the JSON of src/export/gameData.ts; from and to
+    // are seconds on the video clock (to of 0 means to the end). Progress goes out as onProgress, like exportWithOverlay.
+    AsyncFunction("exportAnalysis") { (videoUri: String, gameUri: String, outUri: String, from: Double, to: Double, promise: Promise) in
+      let exporter = DashboardExporter()
+      self.analysisExporter = exporter
+      var lastSent = 0.0
+      exporter.run(
+        videoURL: RallyCamExportModule.url(from: videoUri),
+        gameURL: RallyCamExportModule.url(from: gameUri),
+        outURL: RallyCamExportModule.url(from: outUri),
+        from: from,
+        to: to,
+        progress: { [weak self] value in
+          if value - lastSent >= 0.01 || value >= 1 || value == 0 {
+            lastSent = value
+            DispatchQueue.main.async { self?.sendEvent("onProgress", ["progress": value]) }
+          }
+        },
+        completion: { [weak self] result in
+          self?.analysisExporter = nil
+          switch result {
+          case .success(let r):
+            promise.resolve(["uri": r.url.absoluteString, "notes": r.notes])
+          case .failure(let error):
+            let code = (error as? ExportError)?.isCancelled == true ? "ERR_CANCELLED" : "ERR_EXPORT"
+            promise.reject(code, error.localizedDescription)
+          }
+        }
+      )
+    }
+
     Function("cancelExport") {
       self.exporter?.cancel()
+      self.analysisExporter?.cancel()
     }
   }
 
