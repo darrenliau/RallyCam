@@ -48,7 +48,8 @@
     "ios": "expo run:ios",
     "web": "expo start --web",
     "test": "vitest run",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "build:worker": "esbuild tools/server-analysis.ts --bundle --platform=node --target=node22 --outfile=server/worker/dist/server-analysis.js"
   },
   "private": true
 }

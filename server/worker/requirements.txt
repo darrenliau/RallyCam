@@ -1,0 +1,12 @@
+# For running the pipeline outside Modal (modal_app.py installs these in its image). Plus ffmpeg and Node 22 on the PATH.
+torch==2.5.1
+torchvision==0.20.1
+numpy<2.3
+opencv-python-headless
+pandas
+pillow
+tqdm
+parse
+matplotlib
+pycocotools
+modal
