@@ -88,6 +88,8 @@ export default function MatchReview() {
     try {
       const made = await exportAnalysisVideo({
         videoUri, match, overlay,
+        // clean copies recorded before they had sound take it from the main video (same start, same clock)
+        soundUri: videoUri !== match.videoUri ? match.videoUri : null,
         from: r ? Math.max(0, r.startMs! / 1000 - 2) : 0,
         to: r ? r.endMs! / 1000 + 2 : 0,
         onProgress: setAnalysis,

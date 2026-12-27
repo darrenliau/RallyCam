@@ -25,14 +25,16 @@ final class DashboardExporter {
   func cancel() { lock.lock(); cancelFlag = true; lock.unlock() }
   private var isCancelled: Bool { lock.lock(); defer { lock.unlock() }; return cancelFlag }
 
+  /// `soundURL`: where to take the sound from when the video has none (a clean copy recorded before it had sound; the main video
+  /// started at the same moment, so its clock is the same).
   func run(
-    videoURL: URL, gameURL: URL, outURL: URL, from: Double, to: Double,
+    videoURL: URL, soundURL: URL?, gameURL: URL, outURL: URL, from: Double, to: Double,
     progress: @escaping (Double) -> Void,
     completion: @escaping (Swift.Result<Result, Error>) -> Void
   ) {
     DispatchQueue.global(qos: .userInitiated).async {
       do {
-        let r = try self.export(videoURL: videoURL, gameURL: gameURL, outURL: outURL, from: from, to: to, progress: progress)
+        let r = try self.export(videoURL: videoURL, soundURL: soundURL, gameURL: gameURL, outURL: outURL, from: from, to: to, progress: progress)
         completion(.success(r))
       } catch {
         try? FileManager.default.removeItem(at: outURL)
@@ -124,9 +126,18 @@ final class DashboardExporter {
 
   // MARK: - export
 
-  private func export(videoURL: URL, gameURL: URL, outURL: URL, from: Double, to: Double, progress: @escaping (Double) -> Void) throws -> Result {
+  private func export(videoURL: URL, soundURL: URL?, gameURL: URL, outURL: URL, from: Double, to: Double, progress: @escaping (Double) -> Void) throws -> Result {
     let asset = AVURLAsset(url: videoURL)
     guard let videoTrack = asset.tracks(withMediaType: .video).first else { throw ExportError.noVideoTrack }
+    // the sound: the video's own, else the other file's (both clocks start when the recording did)
+    var soundAsset: AVAsset = asset
+    if asset.tracks(withMediaType: .audio).isEmpty, let soundURL {
+      let other = AVURLAsset(url: soundURL)
+      if !other.tracks(withMediaType: .audio).isEmpty { soundAsset = other }
+    }
+    let soundTrack = soundAsset.tracks(withMediaType: .audio).first
+    // where each file's clock starts (its video track's start), so the sound is moved onto the video's timeline
+    let soundStart = soundAsset.tracks(withMediaType: .video).first?.timeRange.start ?? .zero
     let transform = videoTrack.preferredTransform
     let upright = videoTrack.naturalSize.applying(transform)
     let videoW = abs(upright.width), videoH = abs(upright.height)
@@ -142,7 +153,7 @@ final class DashboardExporter {
     progress(0)
     let runtime = try Runtime()
     let gameJson = try String(contentsOf: gameURL, encoding: .utf8)
-    let audio = try Self.readSound(asset: asset, sampleRate: 16000)
+    let audio = try Self.readSound(asset: soundAsset, startingAt: soundStart, sampleRate: 16000)
     if isCancelled { throw ExportError.cancelled }
     let loaded = try runtime.call("load", [gameJson, Double(videoW), Double(videoH), fps, duration, runtime.float32Array(audio), 16000.0])
     let info = (try? JSONSerialization.jsonObject(with: Data((loaded.toString() ?? "{}").utf8))) as? [String: Any]
@@ -170,14 +181,22 @@ final class DashboardExporter {
     videoOutput.alwaysCopiesSampleData = false
     guard reader.canAdd(videoOutput) else { throw ExportError.reader("cannot read the video track") }
     reader.add(videoOutput)
+    // the sound is read by its own reader, as it may come from the other file
+    var audioReader: AVAssetReader?
     var audioOutput: AVAssetReaderTrackOutput?
-    if let audioTrack = asset.tracks(withMediaType: .audio).first {
-      let output = AVAssetReaderTrackOutput(track: audioTrack, outputSettings: [
+    if let soundTrack, let r = try? AVAssetReader(asset: soundAsset) {
+      r.timeRange = CMTimeRange(
+        start: CMTimeAdd(soundStart, CMTime(seconds: start, preferredTimescale: 600)),
+        end: CMTimeAdd(soundStart, CMTime(seconds: end, preferredTimescale: 600))
+      )
+      let output = AVAssetReaderTrackOutput(track: soundTrack, outputSettings: [
         AVFormatIDKey: kAudioFormatLinearPCM, AVLinearPCMBitDepthKey: 16, AVLinearPCMIsFloatKey: false,
         AVLinearPCMIsBigEndianKey: false, AVLinearPCMIsNonInterleaved: false, AVSampleRateKey: 44100, AVNumberOfChannelsKey: 2,
       ])
-      if reader.canAdd(output) { reader.add(output); audioOutput = output }
+      if r.canAdd(output) { r.add(output); audioReader = r; audioOutput = output }
     }
+    // sound times are moved by this much to land on the video's timeline
+    let soundShift = CMTimeSubtract(trackStart, soundStart)
 
     // 3. writing the dashboard video
     let writer = try AVAssetWriter(outputURL: outURL, fileType: .mp4)
@@ -207,6 +226,7 @@ final class DashboardExporter {
     }
 
     guard reader.startReading() else { throw ExportError.reader(reader.error?.localizedDescription ?? "unknown") }
+    if let audioReader, !audioReader.startReading() { audioOutput = nil; audioInput = nil }
     guard writer.startWriting() else { throw ExportError.writer(writer.error?.localizedDescription ?? "unknown") }
     writer.startSession(atSourceTime: range.start)
 
@@ -263,9 +283,10 @@ final class DashboardExporter {
       group.enter()
       audioInput.requestMediaDataWhenReady(on: DispatchQueue(label: "rallycam.analysis.audio")) { [self] in
         while audioInput.isReadyForMoreMediaData && !audioDone {
-          guard !isCancelled, let sample = audioOutput.copyNextSampleBuffer() else {
+          guard !isCancelled, let read = audioOutput.copyNextSampleBuffer() else {
             audioDone = true; audioInput.markAsFinished(); group.leave(); return
           }
+          guard let sample = Self.shifted(read, by: soundShift) else { continue }
           if !audioInput.append(sample) {
             fail(ExportError.writer(writer.error?.localizedDescription ?? "could not append the sound"))
             audioDone = true; audioInput.markAsFinished(); group.leave(); return
@@ -275,8 +296,8 @@ final class DashboardExporter {
     }
 
     group.wait()
-    if isCancelled { reader.cancelReading(); writer.cancelWriting(); throw ExportError.cancelled }
-    if let failure { reader.cancelReading(); writer.cancelWriting(); throw failure }
+    if isCancelled { reader.cancelReading(); audioReader?.cancelReading(); writer.cancelWriting(); throw ExportError.cancelled }
+    if let failure { reader.cancelReading(); audioReader?.cancelReading(); writer.cancelWriting(); throw failure }
     if reader.status == .failed { writer.cancelWriting(); throw ExportError.reader(reader.error?.localizedDescription ?? "unknown") }
     let finished = DispatchSemaphore(value: 0)
     writer.finishWriting { finished.signal() }
@@ -317,10 +338,28 @@ final class DashboardExporter {
     try runtime.withOps(count: count) { player.play($0, count: count, into: ctx) }
   }
 
-  /// The whole recording's sound as mono floats at `sampleRate`, for the hit finder. Empty when the video has no sound.
-  private static func readSound(asset: AVAsset, sampleRate: Double) throws -> [Float] {
+  /// A sample buffer moved in time (the sound taken from the other file), or the same one when there is nothing to move.
+  private static func shifted(_ sample: CMSampleBuffer, by shift: CMTime) -> CMSampleBuffer? {
+    if CMTimeCompare(shift, .zero) == 0 { return sample }
+    var count: CMItemCount = 0
+    CMSampleBufferGetSampleTimingInfoArray(sample, entryCount: 0, arrayToFill: nil, entriesNeededOut: &count)
+    var timing = [CMSampleTimingInfo](repeating: CMSampleTimingInfo(), count: max(1, count))
+    CMSampleBufferGetSampleTimingInfoArray(sample, entryCount: count, arrayToFill: &timing, entriesNeededOut: &count)
+    for i in 0..<count {
+      timing[i].presentationTimeStamp = CMTimeAdd(timing[i].presentationTimeStamp, shift)
+      if timing[i].decodeTimeStamp.isValid { timing[i].decodeTimeStamp = CMTimeAdd(timing[i].decodeTimeStamp, shift) }
+    }
+    var out: CMSampleBuffer?
+    CMSampleBufferCreateCopyWithNewTiming(allocator: nil, sampleBuffer: sample, sampleTimingEntryCount: count, sampleTimingArray: &timing, sampleBufferOut: &out)
+    return out
+  }
+
+  /// The recording's sound from `start` on (the file's clock start) as mono floats at `sampleRate`, for the hit finder. Empty when there is none.
+  private static func readSound(asset: AVAsset, startingAt start: CMTime, sampleRate: Double) throws -> [Float] {
     guard let track = asset.tracks(withMediaType: .audio).first else { return [] }
     let reader = try AVAssetReader(asset: asset)
+    // sound from before the clock starts would shift every hit; it is left out
+    reader.timeRange = CMTimeRange(start: start, duration: .positiveInfinity)
     let output = AVAssetReaderTrackOutput(track: track, outputSettings: [
       AVFormatIDKey: kAudioFormatLinearPCM, AVLinearPCMBitDepthKey: 32, AVLinearPCMIsFloatKey: true,
       AVLinearPCMIsBigEndianKey: false, AVLinearPCMIsNonInterleaved: false, AVSampleRateKey: sampleRate, AVNumberOfChannelsKey: 1,

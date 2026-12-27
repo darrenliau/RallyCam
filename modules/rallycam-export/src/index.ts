@@ -8,9 +8,10 @@ declare class RallyCamExportModule extends NativeModule<Events> {
   /**
    * Makes the rally-analysis video (the dashboard around the recording, phase C). `gameUri` is the game data file
    * (src/export/gameData.ts); `from` and `to` are seconds on the video clock, `to` 0 for the end. Resolves with the new file's uri and
-   * notes on what made it poorer. Builds made before phase C do not have it.
+   * notes on what made it poorer. `soundUri` ('' for none) is where the sound comes from when the video has none (a clean copy
+   * recorded before it had sound: pass the main video). Builds made before phase C do not have it.
    */
-  exportAnalysis?(videoUri: string, gameUri: string, outUri: string, from: number, to: number): Promise<{ uri: string; notes: string[] }>;
+  exportAnalysis?(videoUri: string, gameUri: string, outUri: string, from: number, to: number, soundUri: string): Promise<{ uri: string; notes: string[] }>;
   /** Cancels whichever export is running. */
   cancelExport(): void;
 }

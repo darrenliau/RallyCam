@@ -44,15 +44,17 @@ public class RallyCamExportModule: Module {
       )
     }
 
-    // exportAnalysis(videoUri, gameUri, outUri, from, to) -> { uri, notes }
+    // exportAnalysis(videoUri, gameUri, outUri, from, to, soundUri) -> { uri, notes }
     // The rally-analysis video (phase C, DashboardExporter.swift). The game file is the JSON of src/export/gameData.ts; from and to
-    // are seconds on the video clock (to of 0 means to the end). Progress goes out as onProgress, like exportWithOverlay.
-    AsyncFunction("exportAnalysis") { (videoUri: String, gameUri: String, outUri: String, from: Double, to: Double, promise: Promise) in
+    // are seconds on the video clock (to of 0 means to the end). soundUri ("" for none) is where the sound comes from when the video
+    // has none. Progress goes out as onProgress, like exportWithOverlay.
+    AsyncFunction("exportAnalysis") { (videoUri: String, gameUri: String, outUri: String, from: Double, to: Double, soundUri: String, promise: Promise) in
       let exporter = DashboardExporter()
       self.analysisExporter = exporter
       var lastSent = 0.0
       exporter.run(
         videoURL: RallyCamExportModule.url(from: videoUri),
+        soundURL: soundUri.isEmpty ? nil : RallyCamExportModule.url(from: soundUri),
         gameURL: RallyCamExportModule.url(from: gameUri),
         outURL: RallyCamExportModule.url(from: outUri),
         from: from,

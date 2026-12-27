@@ -154,6 +154,10 @@ final class CaptureController: NSObject {
   private static let analysisBitRate = 5_000_000
   private let audioLock = NSLock()
   private var audioOpen = false
+  // The clean copy's sound: the same microphone samples as the main video. Touched under audioLock (the audio queue appends).
+  private var analysisAudioInput: AVAssetWriterInput?
+  private var analysisAudioWriter: AVAssetWriter?
+  private var lastAnalysisAudioPts = -Double.infinity
 
   // Counters for the on-screen diagnostics (dev builds): is the overlay reaching the video?
   private let statsLock = NSLock()
@@ -1160,6 +1164,12 @@ final class CaptureController: NSObject {
   private func finishAnalysis(_ done: @escaping (URL?) -> Void) {
     guard let w = analysisWriter else { done(nil); return }
     let url = w.outputURL
+    audioLock.lock()
+    let analysisAudio = analysisAudioInput
+    analysisAudioInput = nil
+    analysisAudioWriter = nil
+    audioLock.unlock()
+    analysisAudio?.markAsFinished()
     analysisInput?.markAsFinished()
     analysisWriter = nil
     analysisInput = nil
@@ -1243,6 +1253,7 @@ final class CaptureController: NSObject {
       w.add(v)
 
       var audio: AVAssetWriterInput?
+      var audioSettings: [String: Any]?
       if session.outputs.contains(audioOutput) {
         var settings = audioOutput.recommendedAudioSettingsForAssetWriter(writingTo: .mp4) as? [String: Any]
         if settings == nil || settings?.isEmpty == true {
@@ -1257,7 +1268,7 @@ final class CaptureController: NSObject {
         NSLog("RallyCam: audio writer settings \(String(describing: settings))")
         let input = AVAssetWriterInput(mediaType: .audio, outputSettings: settings)
         input.expectsMediaDataInRealTime = true
-        if w.canAdd(input) { w.add(input); audio = input } else { NSLog("RallyCam: the video file cannot take the audio input") }
+        if w.canAdd(input) { w.add(input); audio = input; audioSettings = settings } else { NSLog("RallyCam: the video file cannot take the audio input") }
       }
 
       guard w.startWriting() else { throw CaptureError.setup(w.error?.localizedDescription ?? "cannot start writing") }
@@ -1270,7 +1281,7 @@ final class CaptureController: NSObject {
       sessionStart = firstTime
       audioOpen = audio != nil
       audioLock.unlock()
-      openAnalysisWriter(cameraWidth: width, cameraHeight: height, firstTime: firstTime)
+      openAnalysisWriter(cameraWidth: width, cameraHeight: height, firstTime: firstTime, audioSettings: audioSettings)
       lastVideoPts = -Double.infinity
       videoWritten = 0
       firstPts = CMTimeGetSeconds(firstTime)
@@ -1283,7 +1294,8 @@ final class CaptureController: NSObject {
   }
 
   /// Opens the clean copy next to the main video. A failure here is only logged: the game video matters more.
-  private func openAnalysisWriter(cameraWidth: Int, cameraHeight: Int, firstTime: CMTime) {
+  /// `audioSettings` are the main video's: the copy gets the same sound, so the hit finder and the analysis video can use it.
+  private func openAnalysisWriter(cameraWidth: Int, cameraHeight: Int, firstTime: CMTime, audioSettings: [String: Any]?) {
     guard let url = analysisURL else { return }
     do {
       try? FileManager.default.removeItem(at: url)
@@ -1307,12 +1319,23 @@ final class CaptureController: NSObject {
       let adaptor = AVPixelBufferAdaptorFactory.make(for: input, width: width, height: height)
       guard w.canAdd(input) else { throw CaptureError.setup("cannot add the analysis input") }
       w.add(input)
+      var sound: AVAssetWriterInput?
+      if let audioSettings {
+        let a = AVAssetWriterInput(mediaType: .audio, outputSettings: audioSettings)
+        a.expectsMediaDataInRealTime = true
+        if w.canAdd(a) { w.add(a); sound = a } else { NSLog("RallyCam: the analysis copy cannot take the sound; it is picture only") }
+      }
       guard w.startWriting() else { throw CaptureError.setup(w.error?.localizedDescription ?? "cannot start the analysis copy") }
       w.startSession(atSourceTime: firstTime)
       analysisWriter = w
       analysisInput = input
       analysisAdaptor = adaptor
       lastAnalysisPts = -Double.infinity
+      audioLock.lock()
+      analysisAudioInput = sound
+      analysisAudioWriter = sound != nil ? w : nil
+      lastAnalysisAudioPts = -Double.infinity
+      audioLock.unlock()
     } catch {
       NSLog("RallyCam: the clean analysis copy could not be started: \(error.localizedDescription)")
       analysisWriter = nil
@@ -1512,14 +1535,19 @@ extension CaptureController: AVCaptureVideoDataOutputSampleBufferDelegate, AVCap
       bump { audioBuffers += 1; audioPeak = max(audioPeak, peak) }
       audioLock.lock()
       defer { audioLock.unlock() }
-      guard audioOpen, let input = audioInput, input.isReadyForMoreMediaData else { return }
+      guard audioOpen else { return }
       // audio from before the first video frame is dropped
       let audioPts = CMSampleBufferGetPresentationTimeStamp(sampleBuffer)
       if CMTimeCompare(audioPts, sessionStart) < 0 { return }
+      let audioSeconds = CMTimeGetSeconds(audioPts)
       // one out-of-order audio buffer fails the whole file, so skip it
-      if CMTimeGetSeconds(audioPts) <= lastAudioPts { return }
-      if writer?.status == .writing {
-        if input.append(sampleBuffer) { lastAudioPts = CMTimeGetSeconds(audioPts) } else { audioRejected += 1 }
+      if let input = audioInput, input.isReadyForMoreMediaData, audioSeconds > lastAudioPts, writer?.status == .writing {
+        if input.append(sampleBuffer) { lastAudioPts = audioSeconds } else { audioRejected += 1 }
+      }
+      // the clean copy gets the same sound (it started at the same moment); a problem there costs only the copy its sound
+      if let input = analysisAudioInput, input.isReadyForMoreMediaData, audioSeconds > lastAnalysisAudioPts,
+         analysisAudioWriter?.status == .writing {
+        if input.append(sampleBuffer) { lastAnalysisAudioPts = audioSeconds }
       }
       return
     }
