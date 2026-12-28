@@ -10,6 +10,6 @@ cp -R coreml_parity/tracknet-real.mlpackage modules/rallycam-export/ios/Models/T
 ```
 
 The app finds it at run time (`ShuttleModel.swift`), compiles it on the phone the first time it is switched on and keeps the compiled copy.
-Without the file, Settings → "Shuttle model" shows "model file not found" and the older tracker is used.
+Without the file the debug panel says "model file not found" and the older tracker is used.
 
-The model is about 23 MB. TrackNetV3 and its trained weights are MIT licensed (see the TrackNetV3 repository's LICENSE).
+The model is about 23 MB. TrackNetV3 and its trained weights are MIT licensed (src/licences/TrackNetV3.LICENSE.txt); the terms of the data it was trained on are still to be confirmed (docs/licences.md).

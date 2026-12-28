@@ -27,6 +27,7 @@ export default function RootLayout() {
         <Stack.Screen name="settings" />
         <Stack.Screen name="guide" options={{ presentation: 'modal' }} />
         <Stack.Screen name="pro" options={{ presentation: 'modal' }} />
+        <Stack.Screen name="licences" />
       </Stack>
     </>
   );

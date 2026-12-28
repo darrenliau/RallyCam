@@ -184,6 +184,9 @@ export default function Settings() {
       <Pressable onPress={() => router.push('/guide')} accessibilityRole="button">
         <Card><Text style={s.link}>How RallyCam works ›</Text></Card>
       </Pressable>
+      <Pressable onPress={() => router.push('/licences')} accessibilityRole="button">
+        <Card><Text style={s.link}>Acknowledgements ›</Text></Card>
+      </Pressable>
     </ScrollView>
   );
 }
