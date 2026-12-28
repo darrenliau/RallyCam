@@ -4,6 +4,7 @@ import ExpoModulesCore
 public class RallyCamExportModule: Module {
   private var exporter: OverlayExporter?
   private var analysisExporter: DashboardExporter?
+  private var rallyExporter: RallyVideoExporter?
 
   public func definition() -> ModuleDefinition {
     Name("RallyCamExport")
@@ -78,9 +79,42 @@ public class RallyCamExportModule: Module {
       )
     }
 
+    // exportRallies(videoUri, gameUri, outUri, optionsJson, mark) -> { uri, clips, seconds, skipped, heardSound }
+    // The rally-only video ({"mode":"rallies"}) or the highlights ({"mode":"highlights","longest":5,"picked":[3,7]}), with the
+    // RallyCam mark when `mark` is true (RallyVideoExporter.swift). Progress goes out as onProgress.
+    AsyncFunction("exportRallies") { (videoUri: String, gameUri: String, outUri: String, optionsJson: String, mark: Bool, promise: Promise) in
+      let exporter = RallyVideoExporter()
+      self.rallyExporter = exporter
+      var lastSent = -1.0
+      exporter.run(
+        videoURL: RallyCamExportModule.url(from: videoUri),
+        gameURL: RallyCamExportModule.url(from: gameUri),
+        outURL: RallyCamExportModule.url(from: outUri),
+        optionsJson: optionsJson,
+        mark: mark,
+        progress: { [weak self] value in
+          if value - lastSent >= 0.01 || value >= 1 {
+            lastSent = value
+            DispatchQueue.main.async { self?.sendEvent("onProgress", ["progress": value]) }
+          }
+        },
+        completion: { [weak self] result in
+          self?.rallyExporter = nil
+          switch result {
+          case .success(let r):
+            promise.resolve(["uri": r.url.absoluteString, "clips": r.clips, "seconds": r.seconds, "skipped": r.skipped, "heardSound": r.heardSound])
+          case .failure(let error):
+            let code = (error as? ExportError)?.isCancelled == true ? "ERR_CANCELLED" : "ERR_EXPORT"
+            promise.reject(code, error.localizedDescription)
+          }
+        }
+      )
+    }
+
     Function("cancelExport") {
       self.exporter?.cancel()
       self.analysisExporter?.cancel()
+      self.rallyExporter?.cancel()
     }
   }
 

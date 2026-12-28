@@ -495,6 +495,13 @@ export default function Record() {
   const closePendingRef = useRef<(serverSide?: Side) => void>(() => {});
   // automatic points taken back with Undo in this game (wrong suggestions; also saved with the game)
   const undoneAuto = useRef(0);
+  // when the camera first saw the shuttle in the rally being played, ms on the video clock (see the shuttle loop)
+  const playStartRef = useRef<number | null>(null);
+  const takePlayStart = (): number | undefined => {
+    const v = playStartRef.current;
+    playStartRef.current = null;
+    return v != null && v > lastEnd.current ? Math.round(v) : undefined;
+  };
   const serveRef = useRef(state.serve);
   serveRef.current = state.serve;
   const judgeCtx = useRef({ recording: false, over: false, singles: config.type === 'singles' });
@@ -683,6 +690,12 @@ export default function Record() {
       else if (onMap) landing.current = null;
       else if (landing.current && Date.now() - landing.current.at < 3000) onMap = landing.current.mark;
       shuttleMapRef.current = onMap;
+      // When play started in this rally, on the video clock (for rally-only videos): the shuttle's first sighting, moved from the
+      // camera's clock to the recording's. Taken when the point is given; one from before the last point is ignored then.
+      {
+        const fs = estimator.trace().firstSeen;
+        if (fs && recordingStarted.current) playStartRef.current = Date.now() - startedAt.current - Math.max(0, now - fs.t) * 1000;
+      }
       setShuttleMap(onMap);
       const ctx = judgeCtx.current;
       // The next serve: who serves shows who won the rally before
@@ -846,7 +859,7 @@ export default function Record() {
   useEffect(() => {
     if (!suggestion || !recordingStarted.current) return;
     const now = Date.now() - startedAt.current;
-    const next = addRally(closePending(state), { winner: suggestion.winner, startMs: lastEnd.current, endMs: now, source: 'auto', confidence: suggestion.confidence, confirm: newAutoConfirm(confirmOn) });
+    const next = addRally(closePending(state), { winner: suggestion.winner, startMs: lastEnd.current, playStartMs: takePlayStart(), endMs: now, source: 'auto', confidence: suggestion.confidence, confirm: newAutoConfirm(confirmOn) });
     lastEnd.current = now;
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
     tally.current.agreed += 1;
@@ -895,7 +908,7 @@ export default function Record() {
     const expected = { A: addRally(state, { winner: 'A', source: 'auto' }).serve, B: addRally(state, { winner: 'B', source: 'auto' }).serve };
     const r = inferWinnerFromServe(expected, { side, court });
     const at = Date.now() - startedAt.current;
-    const next = addRally(closePending(state), { winner: r.winner, startMs: lastEnd.current, endMs: at, source: 'auto', confidence: r.confidence, confirm: newAutoConfirm(confirmOn) });
+    const next = addRally(closePending(state), { winner: r.winner, startMs: lastEnd.current, playStartMs: takePlayStart(), endMs: at, source: 'auto', confidence: r.confidence, confirm: newAutoConfirm(confirmOn) });
     lastEnd.current = at;
     keepEstimatorOnce.current = true;
     hitCheck.current.fromServe += 1;
@@ -935,7 +948,7 @@ export default function Record() {
     nextServe.current = null;
     continuing.current = false;
     const now = Date.now() - startedAt.current;
-    const next = addRally(closePending(state), { winner, startMs: lastEnd.current, endMs: now, source: 'manual' });
+    const next = addRally(closePending(state), { winner, startMs: lastEnd.current, playStartMs: takePlayStart(), endMs: now, source: 'manual' });
     lastEnd.current = now;
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
     persist(next);

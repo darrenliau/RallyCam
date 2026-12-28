@@ -12,6 +12,11 @@ declare class RallyCamExportModule extends NativeModule<Events> {
    * recorded before it had sound: pass the main video). Builds made before phase C do not have it.
    */
   exportAnalysis?(videoUri: string, gameUri: string, outUri: string, from: number, to: number, soundUri: string): Promise<{ uri: string; notes: string[] }>;
+  /**
+   * The rally-only video (`{"mode":"rallies"}`) or the highlights (`{"mode":"highlights","longest":5,"picked":[3,7]}`), cut from
+   * `videoUri` by the rallies in the game data file, with the RallyCam mark when `mark` is true. Builds before it do not have it.
+   */
+  exportRallies?(videoUri: string, gameUri: string, outUri: string, optionsJson: string, mark: boolean): Promise<{ uri: string; clips: number; seconds: number; skipped: number[]; heardSound: boolean }>;
   /** Cancels whichever export is running. */
   cancelExport(): void;
 }

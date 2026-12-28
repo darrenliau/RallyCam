@@ -70,3 +70,34 @@ export async function exportAnalysisVideo(opts: {
     try { gameFile.delete(); } catch { /* cache files are cleaned up by the system anyway */ }
   }
 }
+
+/** True in an iPhone build that can make rally-only and highlight videos. */
+export const canExportRalliesOnDevice = Platform.OS === 'ios' && typeof RallyCamExport?.exportRallies === 'function';
+
+export type RallyVideoKind = { mode: 'rallies' } | { mode: 'highlights'; longest: number; picked: number[] };
+
+/**
+ * Makes the rally-only video (the time between rallies cut out) or the highlights (the longest rallies plus the starred ones), on the
+ * phone, from `videoUri` (the video with the score drawn in, when there is one). `mark` draws the small RallyCam mark (see pro.ts).
+ */
+export async function exportRallyVideo(opts: {
+  videoUri: string;
+  match: MatchRecord;
+  overlay: OverlayData | null;
+  kind: RallyVideoKind;
+  mark: boolean;
+  onProgress: (fraction: number) => void;
+}): Promise<{ uri: string; clips: number; seconds: number; skipped: number[]; heardSound: boolean }> {
+  if (!RallyCamExport?.exportRallies) throw new Error('This build cannot make rally videos yet; install a newer one.');
+  const gameFile = new File(Paths.cache, `${opts.match.id}.rallies-game.json`);
+  gameFile.create({ overwrite: true });
+  gameFile.write(JSON.stringify(buildGameExport(opts.match, opts.overlay)));
+  const out = new File(Paths.cache, `${opts.match.id}-${opts.kind.mode}.mp4`);
+  const sub = RallyCamExport.addListener('onProgress', (e) => opts.onProgress(e.progress));
+  try {
+    return await RallyCamExport.exportRallies(opts.videoUri, gameFile.uri, out.uri, JSON.stringify(opts.kind), opts.mark);
+  } finally {
+    sub.remove();
+    try { gameFile.delete(); } catch { /* cache files are cleaned up by the system anyway */ }
+  }
+}

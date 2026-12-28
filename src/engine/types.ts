@@ -27,6 +27,10 @@ export interface Rally {
    * `confirmed` was confirmed as suggested, `swapped` was turned round by a tap. Absent on manual points and older games.
    */
   confirm?: ConfirmState;
+  /** When play started (the serve, as the camera saw it), ms on the video clock. `startMs` is when the point before was given. */
+  playStartMs?: number;
+  /** Picked for the highlights video. */
+  starred?: boolean;
 }
 
 export type ConfirmState = 'pending' | 'unconfirmed' | 'disputed' | 'confirmed' | 'swapped';
