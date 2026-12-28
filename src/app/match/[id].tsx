@@ -13,7 +13,8 @@ import { longestRun, progression, rallyStats } from '../../engine/stats';
 import { Button, Card, Label, Stat } from '../../components/ui';
 import { MatchOverlay } from '../../components/MatchOverlay';
 import { buildAss } from '../../export/ass';
-import { cancelExport, canExportAnalysisOnDevice, canExportOnDevice, exportAnalysisVideo, exportVideoWithOverlay } from '../../export/nativeExport';
+import { cancelExport, canExportAnalysisOnDevice, canExportOnDevice, canExportRalliesOnDevice, exportAnalysisVideo, exportRallyVideo, exportVideoWithOverlay, type RallyVideoKind } from '../../export/nativeExport';
+import { showMark } from '../../export/mark';
 import { baseName, shareGameData, shareOverlayFile, shareVideoFile } from '../../export/shareFiles';
 import { analysisVideoUriFor, extensionOf, fileBytes, fileExists, formatBytes, keepFile, removeFile, shuttleLogUriFor, videosFolderStats } from '../../export/storage';
 import * as Sharing from 'expo-sharing';
@@ -21,6 +22,9 @@ import { ScoreChart } from '../../components/ScoreChart';
 import { ShotList } from '../../components/ShotList';
 import { EXPERIMENTS, HIDE_EMPTY_SHUTTLE } from '../../config';
 import { colors } from '../../theme';
+
+/** How many of the longest rallies the highlights video takes (plus the starred ones). */
+const HIGHLIGHT_LONGEST = 5;
 
 export default function MatchReview() {
   const insets = useSafeAreaInsets();
@@ -47,6 +51,10 @@ export default function MatchReview() {
   const [analysisRally, setAnalysisRally] = useState(1);
   const [analysisMade, setAnalysisMade] = useState<{ uri: string; notes: string[]; what: string } | null>(null);
   const [analysisError, setAnalysisError] = useState<string | null>(null);
+  // Rally-only and highlight videos: progress 0..1 while one is made, the result, a problem
+  const [rallyVideo, setRallyVideo] = useState<number | null>(null);
+  const [rallyMade, setRallyMade] = useState<{ uri: string; what: string; seconds: number; skipped: number[]; heardSound: boolean } | null>(null);
+  const [rallyError, setRallyError] = useState<string | null>(null);
   useEffect(() => { getOverlay(id).then(setOverlay); }, [id]);
 
   // Makes the video with the overlay drawn into it. Used by the button and, right after a game, automatically.
@@ -105,6 +113,26 @@ export default function MatchReview() {
     }
   }, [match, overlay]);
 
+  // From the video with the score drawn in when there is one, else the original. Its sound is the recording's.
+  const startRallyVideo = useCallback(async (kind: RallyVideoKind) => {
+    if (!match) return;
+    const videoUri = match.overlayVideoUri ?? match.videoUri;
+    if (!videoUri) return;
+    setRallyError(null);
+    setRallyMade(null);
+    setRallyVideo(0);
+    try {
+      const made = await exportRallyVideo({ videoUri, match, overlay, kind, mark: showMark(), onProgress: setRallyVideo });
+      const name = `${match.id}-${kind.mode}.mp4`;
+      setRallyMade({ uri: keepFile(made.uri, name), what: kind.mode === 'rallies' ? 'Rallies only' : 'Highlights', seconds: made.seconds, skipped: made.skipped, heardSound: made.heardSound });
+      setRallyVideo(null);
+    } catch (e) {
+      setRallyVideo(null);
+      const message = e instanceof Error ? e.message : String(e);
+      if (!message.includes('cancelled')) setRallyError(message);
+    }
+  }, [match, overlay]);
+
   const autoStarted = useRef(false);
   useEffect(() => {
     if (autoExport === '1' && canExportOnDevice && match?.videoUri && overlay && !match.overlayVideoUri && exporting === null && !autoStarted.current) {
@@ -128,6 +156,12 @@ export default function MatchReview() {
     const next = r.source === 'auto' && r.confirm && needsCheck(r)
       ? swapPoint(state, i)
       : editRally(state, i, { winner: otherSide(r.winner), source: 'manual' });
+    await saveRallies(match.id, next.rallies);
+    reload();
+  };
+  // picked for the highlights video
+  const toggleStar = async (i: number) => {
+    const next = editRally(state, i, { starred: !state.rallies[i].starred });
     await saveRallies(match.id, next.rallies);
     reload();
   };
@@ -252,6 +286,45 @@ export default function MatchReview() {
         </Card>
       )}
 
+      {hasVideo && canExportRalliesOnDevice && !state.config.training && state.rallies.length > 0 && (() => {
+        const starred = state.rallies.map((r, i) => (r.starred ? i + 1 : 0)).filter(Boolean);
+        const busy = exporting != null || analysis != null;
+        return (
+          <Card style={{ gap: 8 }}>
+            <Label>Rally videos</Label>
+            {rallyVideo != null ? (
+              <>
+                <Text style={s.muted}>{rallyVideo < 0.05 ? 'Finding where each rally starts…' : 'Cutting out the time between rallies. Keep the app open.'}</Text>
+                <View style={s.barBack}><View style={[s.barFill, { width: `${Math.round(rallyVideo * 100)}%` }]} /></View>
+                <Text style={s.muted}>{Math.round(rallyVideo * 100)}%</Text>
+                <Button kind="ghost" label="Cancel" onPress={() => cancelExport()} />
+              </>
+            ) : (
+              <>
+                <Text style={s.muted}>
+                  Rallies only: the game with the time between rallies cut out. Highlights: the {HIGHLIGHT_LONGEST} longest rallies{starred.length ? ` and the ${starred.length} you starred` : ''} (tap ☆ on a point below to add it).
+                </Text>
+                <View style={{ flexDirection: 'row', gap: 8 }}>
+                  <Button label="Rallies only" style={{ flex: 1 }} onPress={() => !busy && startRallyVideo({ mode: 'rallies' })} />
+                  <Button kind="ghost" label="Highlights" style={{ flex: 1 }} onPress={() => !busy && startRallyVideo({ mode: 'highlights', longest: HIGHLIGHT_LONGEST, picked: starred })} />
+                </View>
+                {busy && <Text style={s.muted}>Wait for the other video to finish first.</Text>}
+              </>
+            )}
+            {rallyMade && rallyVideo == null && (
+              <>
+                <Text style={s.muted}>
+                  {rallyMade.what}: {formatClock(rallyMade.seconds * 1000)} long.
+                  {rallyMade.skipped.length ? ` Left out (no end time): point${rallyMade.skipped.length > 1 ? 's' : ''} ${rallyMade.skipped.join(', ')}.` : ''}
+                </Text>
+                <Button label="Share" onPress={() => Sharing.shareAsync(rallyMade.uri, { mimeType: 'video/mp4', dialogTitle: rallyMade.what }).catch(() => {})} />
+              </>
+            )}
+            {rallyError && <Text style={[s.muted, { color: colors.red }]}>Could not make it: {rallyError}</Text>}
+          </Card>
+        );
+      })()}
+
       {hasVideo && canExportAnalysisOnDevice && (() => {
         const timedRallies = state.rallies.filter((r) => r.startMs != null && r.endMs != null).length;
         const rallyShown = Math.min(Math.max(1, analysisRally), Math.max(1, timedRallies));
@@ -370,6 +443,9 @@ export default function MatchReview() {
                 {r.shots != null ? ` · ${r.shots} shots` : ''}
                 {why}
               </Text>
+            </Pressable>
+            <Pressable onPress={() => toggleStar(i)} accessibilityRole="button" accessibilityLabel={r.starred ? 'Remove from the highlights' : 'Add to the highlights'} hitSlop={8}>
+              <Text style={[s.fix, { marginRight: 10 }]}>{r.starred ? '★' : '☆'}</Text>
             </Pressable>
             {asking ? (
               <View style={{ alignItems: 'flex-end', gap: 6 }}>

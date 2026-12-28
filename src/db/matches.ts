@@ -33,6 +33,8 @@ interface RallyRow {
   confidence: number | null;
   source: 'auto' | 'manual';
   confirm: string | null;
+  play_start_ms: number | null;
+  starred: number | null;
 }
 
 const CONFIRM_STATES = ['pending', 'unconfirmed', 'disputed', 'confirmed', 'swapped'] as const;
@@ -61,6 +63,8 @@ const toRally = (r: RallyRow): Rally => ({
   confidence: r.confidence ?? undefined,
   source: r.source,
   ...((CONFIRM_STATES as readonly string[]).includes(r.confirm ?? '') ? { confirm: r.confirm as Rally['confirm'] } : {}),
+  ...(r.play_start_ms != null ? { playStartMs: r.play_start_ms } : {}),
+  ...(r.starred ? { starred: true } : {}),
 });
 
 function toRecord(m: MatchRow, rallies: RallyRow[]): MatchRecord {
@@ -103,8 +107,9 @@ export function saveRallies(matchId: string, rallies: Rally[]): Promise<void> {
       for (let i = 0; i < rallies.length; i++) {
         const r = rallies[i];
         await db.runAsync(
-          'INSERT INTO rallies (match_id, idx, winner, start_ms, end_ms, shots, confidence, source, confirm) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+          'INSERT INTO rallies (match_id, idx, winner, start_ms, end_ms, shots, confidence, source, confirm, play_start_ms, starred) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
           matchId, i, r.winner, r.startMs ?? null, r.endMs ?? null, r.shots ?? null, r.confidence ?? null, r.source, r.confirm ?? null,
+          r.playStartMs ?? null, r.starred ? 1 : null,
         );
       }
     });

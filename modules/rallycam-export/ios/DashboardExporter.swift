@@ -46,9 +46,10 @@ final class DashboardExporter {
   // MARK: - the JavaScript runtime
 
   /// The last JavaScript error, set by the context's exception handler.
-  private final class Problem { var message: String? }
+  final class Problem { var message: String? }
 
-  private final class Runtime {
+  /// The dashboard runtime (DashboardRuntime.js) in JavaScriptCore. Also used by RallyVideoExporter for the rally cut.
+  final class Runtime {
     let context: JSContext
     let dash: JSValue
     private let problem = Problem()
@@ -355,7 +356,7 @@ final class DashboardExporter {
   }
 
   /// The recording's sound from `start` on (the file's clock start) as mono floats at `sampleRate`, for the hit finder. Empty when there is none.
-  private static func readSound(asset: AVAsset, startingAt start: CMTime, sampleRate: Double) throws -> [Float] {
+  static func readSound(asset: AVAsset, startingAt start: CMTime, sampleRate: Double) throws -> [Float] {
     guard let track = asset.tracks(withMediaType: .audio).first else { return [] }
     let reader = try AVAssetReader(asset: asset)
     // sound from before the clock starts would shift every hit; it is left out

@@ -92,5 +92,13 @@ async function open() {
       PRAGMA user_version = 6;
     `);
   }
+  if (version < 7) {
+    // when play started (the serve, for rally-only videos), and rallies picked for the highlights video
+    await db.execAsync(`
+      ALTER TABLE rallies ADD COLUMN play_start_ms INTEGER;
+      ALTER TABLE rallies ADD COLUMN starred INTEGER;
+      PRAGMA user_version = 7;
+    `);
+  }
   return db;
 }

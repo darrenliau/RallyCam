@@ -4,6 +4,229 @@
   var __defNormalProp = (obj, key, value) => key in obj ? __defProp(obj, key, { enumerable: true, configurable: true, writable: true, value }) : obj[key] = value;
   var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "symbol" ? key + "" : key, value);
 
+  // src/export/rallyCut.ts
+  var CUT_DEFAULTS = { padBeforeMs: 1500, padAfterMs: 1500, fallbackMs: 12e3, hitGapMs: 4e3 };
+  function startFromHits(hitsMs, after, end, gap) {
+    const inside = hitsMs.filter((t) => t > after && t <= end).sort((a, b) => a - b);
+    if (inside.length < 2) return null;
+    if (end - inside[inside.length - 1] > gap * 2) return null;
+    let start = inside[inside.length - 1];
+    for (let k = inside.length - 2; k >= 0; k--) {
+      if (start - inside[k] > gap) break;
+      start = inside[k];
+    }
+    return start < inside[inside.length - 1] ? start : null;
+  }
+  function rallyCut(rallies, extra = {}, options = {}) {
+    const o = { ...CUT_DEFAULTS, ...options };
+    const shots = [...extra.shots ?? []].sort((a, b) => a.t - b.t);
+    const windows = [];
+    const skipped = [];
+    let prevEnd = 0;
+    rallies.forEach((r, i) => {
+      const end = r.endMs;
+      if (end == null || !(end > prevEnd)) {
+        skipped.push(i + 1);
+        if (end != null) prevEnd = Math.max(prevEnd, end);
+        return;
+      }
+      const after = Math.max(prevEnd, r.startMs ?? 0);
+      let start = null;
+      let source = "estimate";
+      if (r.playStartMs != null && r.playStartMs > after && r.playStartMs < end) {
+        start = r.playStartMs;
+        source = "serve";
+      }
+      if (start == null) {
+        const shot = shots.find((s) => s.t > after && s.t < end);
+        if (shot) {
+          start = shot.t;
+          source = "shot";
+        }
+      }
+      if (start == null && extra.hitsMs) {
+        const h = startFromHits(extra.hitsMs, after, end, o.hitGapMs);
+        if (h != null) {
+          start = h;
+          source = "sound";
+        }
+      }
+      if (start == null) {
+        start = Math.max(after, end - o.fallbackMs);
+        source = "estimate";
+      }
+      windows.push({ rally: i + 1, playStart: start, playEnd: end, source });
+      prevEnd = end;
+    });
+    return { clips: joinClips(windows, o), windows, skipped };
+  }
+  function joinClips(windows, options = {}) {
+    const o = { ...CUT_DEFAULTS, ...options };
+    const clips = [];
+    for (const w of [...windows].sort((a, b) => a.playStart - b.playStart)) {
+      const start = Math.max(0, w.playStart - o.padBeforeMs);
+      const end = o.durationMs != null ? Math.min(o.durationMs, w.playEnd + o.padAfterMs) : w.playEnd + o.padAfterMs;
+      if (!(end > start)) continue;
+      const last = clips[clips.length - 1];
+      if (last && start <= last.end) {
+        last.end = Math.max(last.end, end);
+        last.rallies.push(w.rally);
+      } else clips.push({ start, end, rallies: [w.rally] });
+    }
+    return clips;
+  }
+  function pickHighlights(cut, longest, picked, options = {}) {
+    const byLength = [...cut.windows].sort((a, b) => b.playEnd - b.playStart - (a.playEnd - a.playStart));
+    const keep = /* @__PURE__ */ new Set([...byLength.slice(0, Math.max(0, longest)).map((w) => w.rally), ...picked]);
+    const windows = cut.windows.filter((w) => keep.has(w.rally));
+    return { clips: joinClips(windows, options), windows, skipped: cut.skipped.filter((n) => picked.includes(n)) };
+  }
+
+  // src/rallyExport/audioHits.ts
+  var HOP_S = 25e-4;
+  var WIN_S = 5e-3;
+  var BACKGROUND_S = 1;
+  var MIN_GAP_S = 0.06;
+  function runningMedian(v, w) {
+    const out = new Float64Array(v.length);
+    const half = Math.floor(w / 2);
+    const stride = Math.max(1, Math.floor(w / 40));
+    for (let i = 0; i < v.length; i += stride) {
+      const a = Math.max(0, i - half), b = Math.min(v.length, i + half + 1);
+      const win = [];
+      for (let k = a; k < b; k += stride) win.push(v[k]);
+      win.sort((x, y) => x - y);
+      const m = win[Math.floor(win.length / 2)];
+      for (let k = i; k < Math.min(v.length, i + stride); k++) out[k] = m;
+    }
+    return out;
+  }
+  function tonalityAt(x, start, len, sr) {
+    const end = Math.min(x.length, start + len);
+    if (end - start < 64) return 0;
+    const minLag = Math.max(2, Math.floor(sr / 5e3));
+    const maxLag = Math.min(Math.floor(sr / 600), Math.floor((end - start) / 2));
+    let e0 = 0;
+    for (let i = start; i < end; i++) e0 += x[i] * x[i];
+    if (e0 <= 1e-12) return 0;
+    let best = 0;
+    for (let lag = minLag; lag <= maxLag; lag++) {
+      let s = 0, ea = 0, eb = 0;
+      for (let i = start; i + lag < end; i++) {
+        s += x[i] * x[i + lag];
+        ea += x[i] * x[i];
+        eb += x[i + lag] * x[i + lag];
+      }
+      const r = s / Math.sqrt(ea * eb + 1e-20);
+      if (r > best) best = r;
+    }
+    return Math.max(0, Math.min(1, best));
+  }
+  function detectAudioEvents(samples, sampleRate, opts = {}) {
+    const minProm = opts.minProminenceDb ?? 10;
+    const hop = Math.max(1, Math.round(HOP_S * sampleRate));
+    const win = Math.max(hop, Math.round(WIN_S * sampleRate));
+    const hp = new Float32Array(samples.length);
+    for (let i = 1; i < samples.length; i++) hp[i] = samples[i] - samples[i - 1];
+    const n = Math.max(0, Math.floor((hp.length - win) / hop) + 1);
+    const db = new Float64Array(n);
+    for (let f2 = 0; f2 < n; f2++) {
+      let e = 0;
+      const a = f2 * hop;
+      for (let i = a; i < a + win; i++) e += hp[i] * hp[i];
+      db[f2] = 10 * Math.log10(e / win + 1e-12);
+    }
+    const bg = runningMedian(db, Math.round(BACKGROUND_S / HOP_S));
+    const events = [];
+    const gap = Math.round(MIN_GAP_S / HOP_S);
+    let f = 2;
+    while (f < n - 1) {
+      const prom = db[f] - bg[f];
+      const rise = db[f] - Math.min(db[f - 1], db[f - 2]);
+      if (prom < minProm || rise < 4) {
+        f++;
+        continue;
+      }
+      let p = f;
+      for (let k = f; k < Math.min(n, f + Math.round(0.03 / HOP_S)); k++) if (db[k] > db[p]) p = k;
+      const peakDb = db[p];
+      let o = p;
+      while (o > 0 && db[o - 1] > Math.max(peakDb - 20, bg[o] + 3) && p - o < 40) o--;
+      let d = p;
+      while (d < n - 1 && db[d + 1] > Math.max(peakDb - 15, bg[d] + 3) && d - p < 400) d++;
+      const prominenceDb = peakDb - bg[p];
+      const riseMs = (p - o) * HOP_S * 1e3;
+      const decayMs = (d - p) * HOP_S * 1e3;
+      const tonality = tonalityAt(samples, p * hop, Math.round(0.03 * sampleRate), sampleRate);
+      const ev = classify({ t: o * hop / sampleRate, prominenceDb, riseMs, decayMs, tonality });
+      events.push(ev);
+      f = Math.max(d, p + gap) + 1;
+    }
+    return events;
+  }
+  function classify(m) {
+    const clamp = (v) => Math.max(0, Math.min(1, v));
+    if (m.tonality >= 0.6 && m.decayMs >= 30) {
+      return { ...m, kind: "squeak", confidence: clamp((m.tonality - 0.5) * 2.5) };
+    }
+    const sharp = clamp(1 - (m.riseMs - 4) / 12);
+    const short = clamp(1 - (m.decayMs - 40) / 80);
+    const noisy = clamp(1 - (m.tonality - 0.35) / 0.4);
+    const loud = clamp((m.prominenceDb - 10) / 15);
+    const score = sharp * short * noisy * (0.4 + 0.6 * loud);
+    if (score >= 0.55 && m.prominenceDb >= 18) return { ...m, kind: "hit", confidence: clamp(score) };
+    if (score >= 0.25) return { ...m, kind: "possible", confidence: clamp(score) };
+    return { ...m, kind: "other", confidence: clamp(1 - score) };
+  }
+  function waveformPeaks(samples, bins) {
+    const out = new Array(bins).fill(0);
+    if (!samples.length) return out;
+    const per = samples.length / bins;
+    let top = 0;
+    for (let b = 0; b < bins; b++) {
+      let m = 0;
+      const a = Math.floor(b * per), e = Math.min(samples.length, Math.floor((b + 1) * per));
+      for (let i = a; i < e; i++) m = Math.max(m, Math.abs(samples[i]));
+      out[b] = m;
+      top = Math.max(top, m);
+    }
+    return top > 0 ? out.map((v) => v / top) : out;
+  }
+  var SOUND_MS = 343;
+  function fuseContacts(visualHits, events, opts = {}) {
+    const window = opts.window ?? 0.15;
+    const used = /* @__PURE__ */ new Set();
+    const out = [];
+    visualHits.forEach((tv, i) => {
+      const delay = (opts.soundDistanceM?.(i) ?? 0) / SOUND_MS;
+      let best = -1;
+      let bestScore = -Infinity;
+      events.forEach((e, k) => {
+        if (used.has(k) || e.kind !== "hit" && e.kind !== "possible") return;
+        const dt = Math.abs(e.t - delay - tv);
+        if (dt > window) return;
+        const score = (e.kind === "hit" ? 1 : 0.5) + e.confidence - dt / window;
+        if (score > bestScore) {
+          bestScore = score;
+          best = k;
+        }
+      });
+      if (best >= 0) {
+        used.add(best);
+        out.push({ t: events[best].t - delay, source: "audio+video", hit: i });
+      } else out.push({ t: tv, source: "video", hit: i });
+    });
+    if (opts.rallies) {
+      events.forEach((e, k) => {
+        if (used.has(k) || e.kind !== "hit") return;
+        if (!opts.rallies.some((r) => e.t >= r.start && e.t <= r.end)) return;
+        if (out.some((c) => Math.abs(c.t - e.t) < window)) return;
+        out.push({ t: e.t, source: "audio" });
+      });
+    }
+    return out.sort((a, b) => a.t - b.t);
+  }
+
   // src/analysis/court.ts
   var COURT_W = 6.1;
   var COURT_L = 13.4;
@@ -962,151 +1185,6 @@
     }
   };
 
-  // src/rallyExport/audioHits.ts
-  var HOP_S = 25e-4;
-  var WIN_S = 5e-3;
-  var BACKGROUND_S = 1;
-  var MIN_GAP_S = 0.06;
-  function runningMedian(v, w) {
-    const out = new Float64Array(v.length);
-    const half = Math.floor(w / 2);
-    const stride = Math.max(1, Math.floor(w / 40));
-    for (let i = 0; i < v.length; i += stride) {
-      const a = Math.max(0, i - half), b = Math.min(v.length, i + half + 1);
-      const win = [];
-      for (let k = a; k < b; k += stride) win.push(v[k]);
-      win.sort((x, y) => x - y);
-      const m = win[Math.floor(win.length / 2)];
-      for (let k = i; k < Math.min(v.length, i + stride); k++) out[k] = m;
-    }
-    return out;
-  }
-  function tonalityAt(x, start, len, sr) {
-    const end = Math.min(x.length, start + len);
-    if (end - start < 64) return 0;
-    const minLag = Math.max(2, Math.floor(sr / 5e3));
-    const maxLag = Math.min(Math.floor(sr / 600), Math.floor((end - start) / 2));
-    let e0 = 0;
-    for (let i = start; i < end; i++) e0 += x[i] * x[i];
-    if (e0 <= 1e-12) return 0;
-    let best = 0;
-    for (let lag = minLag; lag <= maxLag; lag++) {
-      let s = 0, ea = 0, eb = 0;
-      for (let i = start; i + lag < end; i++) {
-        s += x[i] * x[i + lag];
-        ea += x[i] * x[i];
-        eb += x[i + lag] * x[i + lag];
-      }
-      const r = s / Math.sqrt(ea * eb + 1e-20);
-      if (r > best) best = r;
-    }
-    return Math.max(0, Math.min(1, best));
-  }
-  function detectAudioEvents(samples, sampleRate, opts = {}) {
-    const minProm = opts.minProminenceDb ?? 10;
-    const hop = Math.max(1, Math.round(HOP_S * sampleRate));
-    const win = Math.max(hop, Math.round(WIN_S * sampleRate));
-    const hp = new Float32Array(samples.length);
-    for (let i = 1; i < samples.length; i++) hp[i] = samples[i] - samples[i - 1];
-    const n = Math.max(0, Math.floor((hp.length - win) / hop) + 1);
-    const db = new Float64Array(n);
-    for (let f2 = 0; f2 < n; f2++) {
-      let e = 0;
-      const a = f2 * hop;
-      for (let i = a; i < a + win; i++) e += hp[i] * hp[i];
-      db[f2] = 10 * Math.log10(e / win + 1e-12);
-    }
-    const bg = runningMedian(db, Math.round(BACKGROUND_S / HOP_S));
-    const events = [];
-    const gap = Math.round(MIN_GAP_S / HOP_S);
-    let f = 2;
-    while (f < n - 1) {
-      const prom = db[f] - bg[f];
-      const rise = db[f] - Math.min(db[f - 1], db[f - 2]);
-      if (prom < minProm || rise < 4) {
-        f++;
-        continue;
-      }
-      let p = f;
-      for (let k = f; k < Math.min(n, f + Math.round(0.03 / HOP_S)); k++) if (db[k] > db[p]) p = k;
-      const peakDb = db[p];
-      let o = p;
-      while (o > 0 && db[o - 1] > Math.max(peakDb - 20, bg[o] + 3) && p - o < 40) o--;
-      let d = p;
-      while (d < n - 1 && db[d + 1] > Math.max(peakDb - 15, bg[d] + 3) && d - p < 400) d++;
-      const prominenceDb = peakDb - bg[p];
-      const riseMs = (p - o) * HOP_S * 1e3;
-      const decayMs = (d - p) * HOP_S * 1e3;
-      const tonality = tonalityAt(samples, p * hop, Math.round(0.03 * sampleRate), sampleRate);
-      const ev = classify({ t: o * hop / sampleRate, prominenceDb, riseMs, decayMs, tonality });
-      events.push(ev);
-      f = Math.max(d, p + gap) + 1;
-    }
-    return events;
-  }
-  function classify(m) {
-    const clamp = (v) => Math.max(0, Math.min(1, v));
-    if (m.tonality >= 0.6 && m.decayMs >= 30) {
-      return { ...m, kind: "squeak", confidence: clamp((m.tonality - 0.5) * 2.5) };
-    }
-    const sharp = clamp(1 - (m.riseMs - 4) / 12);
-    const short = clamp(1 - (m.decayMs - 40) / 80);
-    const noisy = clamp(1 - (m.tonality - 0.35) / 0.4);
-    const loud = clamp((m.prominenceDb - 10) / 15);
-    const score = sharp * short * noisy * (0.4 + 0.6 * loud);
-    if (score >= 0.55 && m.prominenceDb >= 18) return { ...m, kind: "hit", confidence: clamp(score) };
-    if (score >= 0.25) return { ...m, kind: "possible", confidence: clamp(score) };
-    return { ...m, kind: "other", confidence: clamp(1 - score) };
-  }
-  function waveformPeaks(samples, bins) {
-    const out = new Array(bins).fill(0);
-    if (!samples.length) return out;
-    const per = samples.length / bins;
-    let top = 0;
-    for (let b = 0; b < bins; b++) {
-      let m = 0;
-      const a = Math.floor(b * per), e = Math.min(samples.length, Math.floor((b + 1) * per));
-      for (let i = a; i < e; i++) m = Math.max(m, Math.abs(samples[i]));
-      out[b] = m;
-      top = Math.max(top, m);
-    }
-    return top > 0 ? out.map((v) => v / top) : out;
-  }
-  var SOUND_MS = 343;
-  function fuseContacts(visualHits, events, opts = {}) {
-    const window = opts.window ?? 0.15;
-    const used = /* @__PURE__ */ new Set();
-    const out = [];
-    visualHits.forEach((tv, i) => {
-      const delay = (opts.soundDistanceM?.(i) ?? 0) / SOUND_MS;
-      let best = -1;
-      let bestScore = -Infinity;
-      events.forEach((e, k) => {
-        if (used.has(k) || e.kind !== "hit" && e.kind !== "possible") return;
-        const dt = Math.abs(e.t - delay - tv);
-        if (dt > window) return;
-        const score = (e.kind === "hit" ? 1 : 0.5) + e.confidence - dt / window;
-        if (score > bestScore) {
-          bestScore = score;
-          best = k;
-        }
-      });
-      if (best >= 0) {
-        used.add(best);
-        out.push({ t: events[best].t - delay, source: "audio+video", hit: i });
-      } else out.push({ t: tv, source: "video", hit: i });
-    });
-    if (opts.rallies) {
-      events.forEach((e, k) => {
-        if (used.has(k) || e.kind !== "hit") return;
-        if (!opts.rallies.some((r) => e.t >= r.start && e.t <= r.end)) return;
-        if (out.some((c) => Math.abs(c.t - e.t) < window)) return;
-        out.push({ t: e.t, source: "audio" });
-      });
-    }
-    return out.sort((a, b) => a.t - b.t);
-  }
-
   // src/rallyExport/flight.ts
   var GRAVITY = 9.81;
   var TERMINAL_MS = 6.7;
@@ -1619,6 +1697,16 @@
     },
     ops() {
       return recorder.ops;
+    },
+    rallyCut(gameJson, audio, sampleRate, optionsJson) {
+      const game = JSON.parse(gameJson);
+      if (game.version !== 1 || !game.recorded) throw new Error("Not a RallyCam game data file.");
+      const opts = JSON.parse(optionsJson || "{}");
+      const hitsMs = audio && audio.length ? detectAudioEvents(audio, sampleRate).filter((e) => e.kind === "hit" || e.kind === "possible").map((e) => e.t * 1e3) : void 0;
+      const options = { durationMs: opts.durationMs };
+      const all = rallyCut(game.recorded.rallies, { shots: game.recorded.overlay?.shots, hitsMs }, options);
+      const cut = opts.mode === "highlights" ? pickHighlights(all, opts.longest ?? 5, opts.picked ?? [], options) : all;
+      return JSON.stringify({ ...cut, heardSound: !!hitsMs });
     },
     takeStrings() {
       const s = recorder.takeNewStrings();

@@ -1,4 +1,6 @@
 import type { GameExport } from '../export/gameData';
+import { pickHighlights, rallyCut, type Cut } from '../export/rallyCut';
+import { detectAudioEvents } from './audioHits';
 import { DASH_H, DASH_W, drawDashboard, LAYOUT } from './dashboard';
 import { DrawListRecorder } from './drawList';
 import { sceneFromGame } from './fromGame';
@@ -16,6 +18,8 @@ import { frameAt, sceneCamera, type AnalysisScene } from './scene';
  *   RallyDash.frame(t) -> how many numbers of RallyDash.ops() make this frame's drawing list (t in seconds on the video clock)
  *   RallyDash.ops() -> the Float64Array holding the list (it can be replaced by a bigger one, so fetch it after each frame)
  *   RallyDash.takeStrings() -> the strings the list added since the last call, joined by U+0001 (empty when none)
+ *   RallyDash.rallyCut(gameJson, audio | null, sampleRate, optionsJson) -> JSON Cut (src/export/rallyCut.ts): the clips for the
+ *     rally-only video ({ mode: 'rallies' }) or the highlights ({ mode: 'highlights', longest, picked }), ms on the video clock
  */
 export const STRING_SEPARATOR = '\u0001';
 
@@ -54,6 +58,20 @@ export const RallyDash = {
   },
 
   ops(): Float64Array { return recorder.ops; },
+
+  rallyCut(gameJson: string, audio: Float32Array | null, sampleRate: number, optionsJson: string): string {
+    const game = JSON.parse(gameJson) as GameExport;
+    if (game.version !== 1 || !game.recorded) throw new Error('Not a RallyCam game data file.');
+    const opts = JSON.parse(optionsJson || '{}') as { mode?: 'rallies' | 'highlights'; longest?: number; picked?: number[]; durationMs?: number };
+    // racket hits in the sound: where play starts when the camera did not see the serve
+    const hitsMs = audio && audio.length
+      ? detectAudioEvents(audio, sampleRate).filter((e) => e.kind === 'hit' || e.kind === 'possible').map((e) => e.t * 1000)
+      : undefined;
+    const options = { durationMs: opts.durationMs };
+    const all: Cut = rallyCut(game.recorded.rallies, { shots: game.recorded.overlay?.shots, hitsMs }, options);
+    const cut = opts.mode === 'highlights' ? pickHighlights(all, opts.longest ?? 5, opts.picked ?? [], options) : all;
+    return JSON.stringify({ ...cut, heardSound: !!hitsMs });
+  },
 
   takeStrings(): string {
     const s = recorder.takeNewStrings();

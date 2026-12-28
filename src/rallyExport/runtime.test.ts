@@ -124,3 +124,34 @@ describe('the dashboard runtime bundle', () => {
     expect(info.hits).toBeGreaterThanOrEqual(2);
   });
 });
+
+describe('the rally cut in the bundle', () => {
+  it('finds where play starts from the racket hits in the sound when the camera did not see the serve', () => {
+    const sandbox: Record<string, unknown> = {};
+    sandbox.globalThis = sandbox;
+    runInNewContext(readFileSync(BUNDLE, 'utf8'), sandbox);
+    const D = sandbox.RallyDash as RallyDashApi;
+    // two points given by hand at 20 s and 45 s, no shots named; hits 1.2 s apart from 12 s and from 36 s
+    const g = game();
+    g.recorded.overlay = null;
+    g.recorded.rallies = [
+      { winner: 'A', source: 'manual', startMs: 0, endMs: 20000 },
+      { winner: 'B', source: 'manual', startMs: 20000, endMs: 45000, starred: true },
+    ];
+    const sr = 16000;
+    const audio = new Float32Array(sr * 50);
+    let s = 3;
+    const rnd = () => ((s = (s * 16807) % 2147483647) / 2147483647) - 0.5;
+    for (let i = 0; i < audio.length; i++) audio[i] = rnd() * 0.01;
+    for (const from of [12, 36]) for (let at = from; at < from + 7; at += 1.2) for (let k = 0; k < 400; k++) audio[Math.floor(at * sr) + k] += Math.exp(-k / 60) * rnd() * 1.5;
+    const cut = JSON.parse(D.rallyCut(JSON.stringify(g), audio, sr, JSON.stringify({ mode: 'rallies', durationMs: 50000 })));
+    expect(cut.heardSound).toBe(true);
+    expect(cut.windows.map((w: { source: string }) => w.source)).toEqual(['sound', 'sound']);
+    expect(Math.abs(cut.windows[0].playStart - 12000)).toBeLessThan(300);
+    expect(Math.abs(cut.windows[1].playStart - 36000)).toBeLessThan(300);
+    // the highlights of one longest rally plus the starred one
+    const h = JSON.parse(D.rallyCut(JSON.stringify(g), null, sr, JSON.stringify({ mode: 'highlights', longest: 0, picked: [2] })));
+    expect(h.windows.map((w: { rally: number }) => w.rally)).toEqual([2]);
+    expect(h.heardSound).toBe(false);
+  });
+});
