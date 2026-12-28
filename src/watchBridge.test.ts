@@ -103,3 +103,31 @@ describe('starting from the watch', () => {
     expect(JSON.parse(buildWatchState({ state: newMatch(config), recording: false, elapsedMs: 0, locked: false, training: false })).screen).toBe('record');
   });
 });
+
+describe('Confirm points on the watch', () => {
+  const pendingGame = () => addRally(newMatch(config), { winner: 'B', source: 'auto', confidence: 0.8, confirm: 'pending' });
+  it('tells the watch which side the waiting point went to, and its number', () => {
+    const s = read(buildWatchState({ state: pendingGame(), recording: true, elapsedMs: 5000, locked: true, training: false, pendingIndex: 0 }));
+    expect(s).toMatchObject({ pend: 'B', pendIdx: 0, last: 'auto' });
+    const none = read(buildWatchState({ state: pendingGame(), recording: true, elapsedMs: 5000, locked: true, training: false, pendingIndex: null }));
+    expect(none.pend).toBeUndefined();
+    expect(none.pendIdx).toBeUndefined();
+  });
+  it('reads confirm and swap with the point number, and drops a confirm without one', () => {
+    expect(parseWatchCommand({ command: 'confirm', index: 4 })).toEqual({ kind: 'confirm', index: 4 });
+    expect(parseWatchCommand({ command: 'swap', index: 4 })).toEqual({ kind: 'swap', index: 4 });
+    expect(parseWatchCommand({ command: 'swap' })).toEqual({ kind: 'swap' }); // older watch app
+    expect(parseWatchCommand({ command: 'confirm' })).toBeNull();
+    expect(parseWatchCommand({ command: 'confirm', index: -1 })).toBeNull();
+    expect(parseWatchCommand({ command: 'confirm', index: 1.5 })).toBeNull();
+  });
+  it('acts on a tap only for the point it was meant for', () => {
+    const now = { recording: true, over: false, training: false, ending: false, rallies: 3, lastSource: 'auto' as const, pending: 2 };
+    expect(watchCommandAllowed({ kind: 'confirm', index: 2 }, now)).toBe(true);
+    expect(watchCommandAllowed({ kind: 'confirm', index: 1 }, now)).toBe(false);
+    expect(watchCommandAllowed({ kind: 'confirm', index: 2 }, { ...now, pending: null })).toBe(false);
+    expect(watchCommandAllowed({ kind: 'swap', index: 2 }, now)).toBe(true);
+    expect(watchCommandAllowed({ kind: 'swap', index: 1 }, now)).toBe(false); // a later point came first
+    expect(watchCommandAllowed({ kind: 'confirm', index: 2 }, { ...now, training: true })).toBe(false);
+  });
+});

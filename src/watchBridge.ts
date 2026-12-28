@@ -33,6 +33,9 @@ export interface WatchState {
   over?: Side;
   /** Training: nothing is scored. */
   training: boolean;
+  /** "Confirm points": the side the camera just gave a point to, waiting for Confirm or Swap, and that point's number (index). */
+  pend?: Side;
+  pendIdx?: number;
 }
 
 export function buildWatchState(input: {
@@ -43,6 +46,8 @@ export function buildWatchState(input: {
   freeBytes?: number;
   locked: boolean;
   training: boolean;
+  /** The point waiting for Confirm or Swap (engine/confirm.ts pendingIndex), if any. */
+  pendingIndex?: number | null;
 }): string {
   const { state } = input;
   const game = currentGame(state);
@@ -66,6 +71,8 @@ export function buildWatchState(input: {
     ...(state.matchWinner ? { over: state.matchWinner } : {}),
     training: input.training,
   };
+  const p = input.pendingIndex;
+  if (p != null && state.rallies[p]) { out.pend = state.rallies[p].winner; out.pendIdx = p; }
   return JSON.stringify(out);
 }
 
@@ -81,7 +88,10 @@ export function buildIdleWatchState(last: LastGame | undefined): string {
 export type WatchCommand =
   | { kind: 'point'; side: Side }
   | { kind: 'undo' }
-  | { kind: 'swap' }
+  /** Turn the last automatic point round; `index` (when the watch sends it) says which point the tap was for. */
+  | { kind: 'swap'; index?: number }
+  /** "Confirm points": the suggested point is right. */
+  | { kind: 'confirm'; index: number }
   | { kind: 'end' }
   /** Lock the court and start recording (the Record screen is open and the court is not locked yet). */
   | { kind: 'lock' }
@@ -90,14 +100,17 @@ export type WatchCommand =
   | { kind: 'startTraining' };
 
 /** Reads a message from the watch. Anything that is not one of the commands is ignored. */
-export function parseWatchCommand(message: { command?: string; side?: string }): WatchCommand | null {
+export function parseWatchCommand(message: { command?: string; side?: string; index?: number }): WatchCommand | null {
+  const index = typeof message.index === 'number' && Number.isInteger(message.index) && message.index >= 0 ? message.index : undefined;
   switch (message.command) {
     case 'point':
       return message.side === 'A' || message.side === 'B' ? { kind: 'point', side: message.side } : null;
     case 'undo':
       return { kind: 'undo' };
     case 'swap':
-      return { kind: 'swap' };
+      return index != null ? { kind: 'swap', index } : { kind: 'swap' };
+    case 'confirm':
+      return index != null ? { kind: 'confirm', index } : null;
     case 'end':
       return { kind: 'end' };
     case 'lock':
@@ -117,7 +130,7 @@ export function parseWatchCommand(message: { command?: string; side?: string }):
  */
 export function watchCommandAllowed(
   cmd: WatchCommand,
-  now: { recording: boolean; over: boolean; training: boolean; ending: boolean; rallies: number; lastSource?: 'auto' | 'manual'; /** the court has not been locked yet */ aligning?: boolean; /** the court is being tapped or a lens is switching */ busy?: boolean },
+  now: { recording: boolean; over: boolean; training: boolean; ending: boolean; rallies: number; lastSource?: 'auto' | 'manual'; /** the point waiting for Confirm or Swap */ pending?: number | null; /** the court has not been locked yet */ aligning?: boolean; /** the court is being tapped or a lens is switching */ busy?: boolean },
 ): boolean {
   if (now.ending) return false;
   switch (cmd.kind) {
@@ -131,7 +144,10 @@ export function watchCommandAllowed(
     case 'undo':
       return now.rallies > 0 && !now.training;
     case 'swap':
-      return now.rallies > 0 && now.lastSource === 'auto' && !now.training;
+      // a tap for a point that is no longer the last one (another point came first) is dropped
+      return now.rallies > 0 && now.lastSource === 'auto' && !now.training && (cmd.index == null || cmd.index === now.rallies - 1);
+    case 'confirm':
+      return !now.training && now.pending != null && cmd.index === now.pending;
     case 'end':
       return now.recording || now.rallies > 0;
   }

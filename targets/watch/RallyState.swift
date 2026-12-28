@@ -23,6 +23,8 @@ struct RallyState: Codable, Equatable {
   var last: String?       // how the last point was given: "auto", "manual" or "none"
   var over: String?       // "A" or "B" once the game is won
   var training: Bool?     // nothing is scored
+  var pend: String?       // "Confirm points": the side the camera just gave a point to, waiting for Confirm or Swap
+  var pendIdx: Int?       // ...and that point's number, sent back with the tap so it cannot change a later point
 }
 
 extension RallyState {

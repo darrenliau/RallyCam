@@ -5,11 +5,38 @@ struct ContentView: View {
   @ObservedObject var link: PhoneLink
 
   var body: some View {
-    TabView {
-      PreviewPage(link: link)
-      ControlsPage(link: link)
+    if let s = link.state, let side = s.pend, let index = s.pendIdx, !s.isTraining {
+      // "Confirm points": the camera just gave a point; it waits here for one tap until the next serve
+      ConfirmPage(link: link, s: s, side: side, index: index)
+    } else {
+      TabView {
+        PreviewPage(link: link)
+        ControlsPage(link: link)
+      }
+      .tabViewStyle(.verticalPage)
     }
-    .tabViewStyle(.verticalPage)
+  }
+}
+
+/// "Point to You & Mia?" with two big buttons: Confirm, or Swap (the point goes to the other side). The point is already on the score.
+struct ConfirmPage: View {
+  @ObservedObject var link: PhoneLink
+  let s: RallyState
+  let side: String
+  let index: Int
+
+  var body: some View {
+    let winner = side == "A" ? (s.nameA ?? "Near side") : (s.nameB ?? "Far side")
+    let loser = side == "A" ? (s.nameB ?? "Far side") : (s.nameA ?? "Near side")
+    VStack(spacing: 6) {
+      ScoreRow(s: s)
+      Text("Point to \(winner)?").font(.headline).multilineTextAlignment(.center).lineLimit(2).minimumScaleFactor(0.7)
+      Button { link.send("confirm", index: index) } label: { Text("Confirm").frame(maxWidth: .infinity) }
+        .tint(.green)
+      Button { link.send("swap", index: index) } label: { Text("Swap to \(loser)").frame(maxWidth: .infinity).lineLimit(1).minimumScaleFactor(0.6) }
+        .tint(.orange)
+    }
+    .buttonStyle(.borderedProminent)
   }
 }
 

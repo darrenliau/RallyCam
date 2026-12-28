@@ -68,14 +68,16 @@ export interface Settings {
   framing: FramingMode;
   /** The lens last used, so the saved court lines still fit next time. */
   lens: Lens;
+  /** Automatic points wait for a tap on the phone or watch: Confirm, or Swap (engine/confirm.ts). Unanswered ones are flagged in Review. */
+  confirmPoints: boolean;
 }
 
-export const DEFAULT_SETTINGS: Settings = { quality: 'balanced', guideSeen: false, experimentalShuttle: false, shuttleModel: false, cropModel: true, courtOnly: true, shotTypes: true, watchPreview: true, courtFollow: true, lastGame: '', keepAnalysisCopy: false, framing: 'off', lens: 'auto' };
+export const DEFAULT_SETTINGS: Settings = { quality: 'balanced', guideSeen: false, experimentalShuttle: false, shuttleModel: false, cropModel: true, courtOnly: true, shotTypes: true, watchPreview: true, courtFollow: true, lastGame: '', keepAnalysisCopy: false, framing: 'off', lens: 'auto', confirmPoints: true };
 
 /** Reads one stored value back into the right type, ignoring anything unexpected. */
 export function parseSetting<K extends keyof Settings>(key: K, raw: string): Settings[K] | undefined {
   if (key === 'quality') return (raw in QUALITY ? raw : undefined) as Settings[K] | undefined;
-  if (key === 'guideSeen' || key === 'experimentalShuttle' || key === 'shuttleModel' || key === 'cropModel' || key === 'courtOnly' || key === 'shotTypes' || key === 'watchPreview' || key === 'courtFollow' || key === 'keepAnalysisCopy') return (raw === '1' ? true : raw === '0' ? false : undefined) as Settings[K] | undefined;
+  if (key === 'guideSeen' || key === 'experimentalShuttle' || key === 'shuttleModel' || key === 'cropModel' || key === 'courtOnly' || key === 'shotTypes' || key === 'watchPreview' || key === 'courtFollow' || key === 'keepAnalysisCopy' || key === 'confirmPoints') return (raw === '1' ? true : raw === '0' ? false : undefined) as Settings[K] | undefined;
   if (key === 'lastGame') return (parseLastGame(raw) ? raw : undefined) as Settings[K] | undefined;
   if (key === 'framing') return ((FRAMING_MODES as readonly string[]).includes(raw) ? raw : undefined) as Settings[K] | undefined;
   if (key === 'lens') return ((LENSES as string[]).includes(raw) ? raw : undefined) as Settings[K] | undefined;

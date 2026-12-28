@@ -7,6 +7,7 @@ import { courtMap, defaultCorners } from '../../analysis/court';
 import { cornersInBox, snapshotAt, stateAt, type OverlayData } from '../../analysis/overlay';
 import { clearVideos, deleteMatch, getMatch, getOverlay, saveRallies, setOverlayVideo, type MatchRecord } from '../../db/matches';
 import { editRally, otherSide, sideLabel } from '../../engine/scoring';
+import { confirmLater, describeAccuracy, needsCheck, suggestionAccuracy, swapPoint } from '../../engine/confirm';
 import { describeMatch, formatClock, gameScores, resultLine } from '../../engine/format';
 import { longestRun, progression, rallyStats } from '../../engine/stats';
 import { Button, Card, Label, Stat } from '../../components/ui';
@@ -18,7 +19,7 @@ import { analysisVideoUriFor, extensionOf, fileBytes, fileExists, formatBytes, k
 import * as Sharing from 'expo-sharing';
 import { ScoreChart } from '../../components/ScoreChart';
 import { ShotList } from '../../components/ShotList';
-import { HIDE_EMPTY_SHUTTLE } from '../../config';
+import { EXPERIMENTS, HIDE_EMPTY_SHUTTLE } from '../../config';
 import { colors } from '../../theme';
 
 export default function MatchReview() {
@@ -122,7 +123,17 @@ export default function MatchReview() {
   const run = longestRun(state);
 
   const flip = async (i: number) => {
-    const next = editRally(state, i, { winner: otherSide(state.rallies[i].winner), source: 'manual' });
+    const r = state.rallies[i];
+    // an automatic point that was waiting for a check: swapping it answers the check (and still counts as the camera being wrong)
+    const next = r.source === 'auto' && r.confirm && needsCheck(r)
+      ? swapPoint(state, i)
+      : editRally(state, i, { winner: otherSide(r.winner), source: 'manual' });
+    await saveRallies(match.id, next.rallies);
+    reload();
+  };
+  const confirmRally = async (i: number) => {
+    const next = confirmLater(state, i);
+    if (next === state) return;
     await saveRallies(match.id, next.rallies);
     reload();
   };
@@ -340,8 +351,15 @@ export default function MatchReview() {
       )}
 
       <Label>Every point · tap a time to jump there</Label>
+      {EXPERIMENTS && state.rallies.some((r) => r.confirm) && (
+        <Text style={s.muted}>Camera's suggestions: {describeAccuracy(suggestionAccuracy(state.rallies, match.autoUndone))}</Text>
+      )}
       {state.rallies.map((r, i) => {
-        const flagged = r.source === 'auto' && (r.confidence ?? 1) < 0.6;
+        const flagged = needsCheck(r);
+        const asking = flagged && !!r.confirm; // "Confirm points" left it unanswered: offer the one-tap answers
+        const why = r.confirm === 'disputed' ? ' · not confirmed, and the next serve suggests the other side won'
+          : r.confirm === 'unconfirmed' || r.confirm === 'pending' ? ' · not confirmed'
+          : flagged ? ' · check this one' : '';
         return (
           <Card key={i} style={[s.rally, flagged && { borderColor: colors.amber }]}>
             <Text style={s.num}>{i + 1}</Text>
@@ -350,10 +368,18 @@ export default function MatchReview() {
               <Text style={s.muted}>
                 {r.startMs != null ? formatClock(r.startMs) : '–'}
                 {r.shots != null ? ` · ${r.shots} shots` : ''}
-                {flagged ? ' · check this one' : ''}
+                {why}
               </Text>
             </Pressable>
-            <Pressable onPress={() => flip(i)} accessibilityRole="button" accessibilityLabel="Change who won this point"><Text style={s.fix}>Change</Text></Pressable>
+            {asking ? (
+              <View style={{ alignItems: 'flex-end', gap: 6 }}>
+                {r.confirm !== 'disputed' && <Pressable onPress={() => confirmRally(i)} accessibilityRole="button" accessibilityLabel="Confirm who won this point"><Text style={s.fix}>Confirm</Text></Pressable>}
+                <Pressable onPress={() => flip(i)} accessibilityRole="button" accessibilityLabel="Swap who won this point"><Text style={s.fix}>Swap</Text></Pressable>
+                {r.confirm === 'disputed' && <Pressable onPress={() => confirmRally(i)} accessibilityRole="button" accessibilityLabel="Keep who won this point"><Text style={[s.fix, { opacity: 0.7 }]}>Keep</Text></Pressable>}
+              </View>
+            ) : (
+              <Pressable onPress={() => flip(i)} accessibilityRole="button" accessibilityLabel="Change who won this point"><Text style={s.fix}>Change</Text></Pressable>
+            )}
           </Card>
         );
       })}

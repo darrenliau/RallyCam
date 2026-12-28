@@ -50,7 +50,7 @@ type Events = {
   /** Body poses of the players nearest the shuttle (see src/analysis/pose.ts decodePose). */
   onPose: (e: { poses: { t: number; z?: number; x: number; y: number; w: number; h: number; kp: number[] }[] }) => void;
   /** A button pressed on the Apple Watch app. */
-  onWatchCommand: (e: { command?: string; side?: string }) => void;
+  onWatchCommand: (e: { command?: string; side?: string; index?: number }) => void;
 };
 
 declare class RallyCamCaptureModule extends NativeModule<Events> {
