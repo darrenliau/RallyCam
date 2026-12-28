@@ -44,7 +44,7 @@ export interface ReplayInput {
   shuttle: ModelFrame[];
   /** The people found, in time order. */
   players: PlayerFrame[];
-  /** Only sightings over this court count (Settings > Only this court). Default true. */
+  /** Only sightings over this court count (as on the phone, where it is always on). Default true. */
   courtOnly?: boolean;
   /** How often the live screen made its decisions (seconds). Default 0.12, as on the phone. */
   tickS?: number;
