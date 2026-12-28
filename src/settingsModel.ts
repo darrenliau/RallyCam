@@ -62,9 +62,13 @@ export interface Settings {
   lens: Lens;
   /** Automatic points wait for a tap on the phone or watch: Confirm, or Swap (engine/confirm.ts). Unanswered ones are flagged in Review. */
   confirmPoints: boolean;
+  /** Send crash reports (src/crash.ts): what failed and where in the code, never video, pictures or names. */
+  crashReports: boolean;
+  /** Test builds only: act as if Pro were bought, to try the Pro features (src/pro.ts). */
+  previewPro: boolean;
 }
 
-export const DEFAULT_SETTINGS: Settings = { quality: 'balanced', guideSeen: false, experimentalShuttle: false, shotTypes: true, watchPreview: true, lastGame: '', keepAnalysisCopy: true, framing: 'off', lens: 'auto', confirmPoints: true };
+export const DEFAULT_SETTINGS: Settings = { quality: 'balanced', guideSeen: false, experimentalShuttle: false, shotTypes: true, watchPreview: true, lastGame: '', keepAnalysisCopy: true, framing: 'off', lens: 'auto', confirmPoints: true, crashReports: true, previewPro: false };
 
 /**
  * What used to be switches and is now always so: the trained shuttle model (the simple tracker takes over if the model cannot load),
@@ -76,7 +80,7 @@ export const ALWAYS = { shuttleModel: true, cropModel: true, courtOnly: true, co
 /** Reads one stored value back into the right type, ignoring anything unexpected. */
 export function parseSetting<K extends keyof Settings>(key: K, raw: string): Settings[K] | undefined {
   if (key === 'quality') return (raw in QUALITY ? raw : undefined) as Settings[K] | undefined;
-  if (key === 'guideSeen' || key === 'experimentalShuttle' || key === 'shotTypes' || key === 'watchPreview' || key === 'keepAnalysisCopy' || key === 'confirmPoints') return (raw === '1' ? true : raw === '0' ? false : undefined) as Settings[K] | undefined;
+  if (key === 'guideSeen' || key === 'experimentalShuttle' || key === 'shotTypes' || key === 'watchPreview' || key === 'keepAnalysisCopy' || key === 'confirmPoints' || key === 'crashReports' || key === 'previewPro') return (raw === '1' ? true : raw === '0' ? false : undefined) as Settings[K] | undefined;
   if (key === 'lastGame') return (parseLastGame(raw) ? raw : undefined) as Settings[K] | undefined;
   if (key === 'framing') return ((FRAMING_MODES as readonly string[]).includes(raw) ? raw : undefined) as Settings[K] | undefined;
   if (key === 'lens') return ((LENSES as string[]).includes(raw) ? raw : undefined) as Settings[K] | undefined;

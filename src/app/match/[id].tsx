@@ -14,7 +14,8 @@ import { Button, Card, Label, Stat } from '../../components/ui';
 import { MatchOverlay } from '../../components/MatchOverlay';
 import { buildAss } from '../../export/ass';
 import { cancelExport, canExportAnalysisOnDevice, canExportOnDevice, canExportRalliesOnDevice, exportAnalysisVideo, exportRallyVideo, exportVideoWithOverlay, type RallyVideoKind } from '../../export/nativeExport';
-import { showMark } from '../../export/mark';
+import { canUse, showMark, usePro } from '../../pro';
+import { ProTeaser } from '../../components/ProTeaser';
 import { baseName, shareGameData, shareOverlayFile, shareVideoFile } from '../../export/shareFiles';
 import { analysisVideoUriFor, extensionOf, fileBytes, fileExists, formatBytes, keepFile, removeFile, shuttleLogUriFor, videosFolderStats } from '../../export/storage';
 import * as Sharing from 'expo-sharing';
@@ -47,6 +48,7 @@ export default function MatchReview() {
   const [exporting, setExporting] = useState<number | null>(null); // null = not exporting, else 0..1
   const [exportError, setExportError] = useState<string | null>(null);
   // The rally-analysis video (phase C): progress 0..1 while it is made, the rally chosen (0 = whole game), the result.
+  const pro = usePro();
   const [analysis, setAnalysis] = useState<number | null>(null);
   const [analysisRally, setAnalysisRally] = useState(1);
   const [analysisMade, setAnalysisMade] = useState<{ uri: string; notes: string[]; what: string } | null>(null);
@@ -66,7 +68,7 @@ export default function MatchReview() {
       const duration = match.durationMs ?? ((match.state.rallies[match.state.rallies.length - 1]?.endMs ?? 0) + 5000);
       const made = await exportVideoWithOverlay({
         videoUri: match.videoUri,
-        input: { config: match.state.config, rallies: match.state.rallies, overlay, durationMs: duration, hideEmptyShuttle: HIDE_EMPTY_SHUTTLE },
+        input: { config: match.state.config, rallies: match.state.rallies, overlay, durationMs: duration, hideEmptyShuttle: HIDE_EMPTY_SHUTTLE, mark: showMark(pro) },
         name: baseName(match.videoUri),
         fps: 30,
         onProgress: setExporting,
@@ -81,7 +83,7 @@ export default function MatchReview() {
       const message = e instanceof Error ? e.message : String(e);
       if (!message.includes('cancelled')) setExportError(message);
     }
-  }, [match, overlay, reload]);
+  }, [match, overlay, reload, pro]);
 
   // The clean copy is used when there is one: the other video has the score and tags drawn into it.
   const startAnalysis = useCallback(async (rallyNumber: number) => {
@@ -122,7 +124,7 @@ export default function MatchReview() {
     setRallyMade(null);
     setRallyVideo(0);
     try {
-      const made = await exportRallyVideo({ videoUri, match, overlay, kind, mark: showMark(), onProgress: setRallyVideo });
+      const made = await exportRallyVideo({ videoUri, match, overlay, kind, mark: showMark(pro), onProgress: setRallyVideo });
       const name = `${match.id}-${kind.mode}.mp4`;
       setRallyMade({ uri: keepFile(made.uri, name), what: kind.mode === 'rallies' ? 'Rallies only' : 'Highlights', seconds: made.seconds, skipped: made.skipped, heardSound: made.heardSound });
       setRallyVideo(null);
@@ -131,7 +133,7 @@ export default function MatchReview() {
       const message = e instanceof Error ? e.message : String(e);
       if (!message.includes('cancelled')) setRallyError(message);
     }
-  }, [match, overlay]);
+  }, [match, overlay, pro]);
 
   const autoStarted = useRef(false);
   useEffect(() => {
@@ -286,7 +288,8 @@ export default function MatchReview() {
         </Card>
       )}
 
-      {hasVideo && canExportRalliesOnDevice && !state.config.training && state.rallies.length > 0 && (() => {
+      {hasVideo && canExportRalliesOnDevice && !state.config.training && state.rallies.length > 0 && !canUse('rallyVideos', pro) && <ProTeaser feature="rallyVideos" />}
+      {hasVideo && canExportRalliesOnDevice && !state.config.training && state.rallies.length > 0 && canUse('rallyVideos', pro) && (() => {
         const starred = state.rallies.map((r, i) => (r.starred ? i + 1 : 0)).filter(Boolean);
         const busy = exporting != null || analysis != null;
         return (
@@ -325,7 +328,8 @@ export default function MatchReview() {
         );
       })()}
 
-      {hasVideo && canExportAnalysisOnDevice && (() => {
+      {hasVideo && canExportAnalysisOnDevice && !canUse('analysisVideo', pro) && <ProTeaser feature="analysisVideo" />}
+      {hasVideo && canExportAnalysisOnDevice && canUse('analysisVideo', pro) && (() => {
         const timedRallies = state.rallies.filter((r) => r.startMs != null && r.endMs != null).length;
         const rallyShown = Math.min(Math.max(1, analysisRally), Math.max(1, timedRallies));
         const busy = exporting != null;

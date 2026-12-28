@@ -152,10 +152,31 @@ export default function Settings() {
         </Card>
       )}
 
+      <Card style={{ gap: 6 }}>
+        <View style={s.row}>
+          <View style={{ flex: 1 }}>
+            <Label>Send crash reports</Label>
+            <Text style={s.muted}>If RallyCam crashes, it sends what failed and where in the app, with the phone model and iOS version. Never video, pictures or names. Your games and videos stay on this phone.</Text>
+          </View>
+          <Switch value={settings.crashReports} onValueChange={(v) => updateSettings({ crashReports: v })} accessibilityLabel="Send crash reports" />
+        </View>
+      </Card>
+
+      <Pressable onPress={() => router.push('/pro')} accessibilityRole="button">
+        <Card><Text style={s.link}>RallyCam Pro ›</Text></Card>
+      </Pressable>
+
       {EXPERIMENTS && (
-        <Card style={{ gap: 4 }}>
+        <Card style={{ gap: 6 }}>
           <Label>Test build</Label>
           <Text style={s.muted}>Experimental features are on in this build: the debug panel and "Simulate players" on the Record screen, shuttle speed and shot cards, and the shuttle log on the Review screen. Please send feedback from TestFlight.</Text>
+          <View style={s.row}>
+            <View style={{ flex: 1 }}>
+              <Label>Preview Pro</Label>
+              <Text style={s.muted}>Act as if Pro were bought, to try the Pro features. Nothing is bought.</Text>
+            </View>
+            <Switch value={settings.previewPro} onValueChange={(v) => updateSettings({ previewPro: v })} accessibilityLabel="Preview Pro" />
+          </View>
         </Card>
       )}
 

@@ -5,6 +5,7 @@
   "dependencies": {
     "@bacons/apple-targets": "5.0.0",
     "@expo/vector-icons": "^15.1.1",
+    "@sentry/react-native": "~8.28.0",
     "expo": "~58.0.21",
     "expo-camera": "~58.0.14",
     "expo-constants": "~58.0.14",

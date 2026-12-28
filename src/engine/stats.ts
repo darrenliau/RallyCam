@@ -1,4 +1,5 @@
 import type { MatchState, Side } from './types';
+import { needsCheck } from './confirm';
 
 export interface Progression {
   game: number;
@@ -59,6 +60,6 @@ export function rallyStats(state: MatchState) {
     count: state.rallies.length,
     avgSeconds: secs.length ? secs.reduce((x, y) => x + y, 0) / secs.length : undefined,
     longestShots: shots.length ? Math.max(...shots) : undefined,
-    needsCheck: state.rallies.filter((r) => r.source === 'auto' && (r.confidence ?? 1) < 0.6).length,
+    needsCheck: state.rallies.filter(needsCheck).length,
   };
 }

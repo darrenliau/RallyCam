@@ -24,6 +24,7 @@ import { Button } from '../components/ui';
 import { countUndoneAuto, createMatch, finishMatch, saveOverlay, saveRallies, setOverlayVideo, setProvisionalVideo } from '../db/matches';
 import { EXPERIMENTS, HIDE_EMPTY_SHUTTLE } from '../config';
 import { buildLiveScene } from '../export/ass';
+import { showMark, usePro } from '../pro';
 import { canExportOnDevice } from '../export/nativeExport';
 import { reference, shiftFrom, type Reference } from '../analysis/cameraShift';
 import { followCorners, judgeShift } from '../analysis/courtFollow';
@@ -423,6 +424,10 @@ export default function Record() {
   const shotTypesOn = shuttleOn && settings.shotTypes;
   // automatic points wait for Confirm or Swap (engine/confirm.ts); only meaningful when the camera gives points
   const confirmOn = shuttleOn && settings.confirmPoints;
+  // the small RallyCam mark drawn into the video (Free); a ref, so the overlay timer below reads the latest
+  const pro = usePro();
+  const markRef = useRef(true);
+  markRef.current = showMark(pro);
   // Auto-framing: a view window that starts tight and widens when play nears the edge (see framing.ts). Only in builds whose camera can do it.
   const framingMode = effectiveFraming(settings.framing, framingAvailability(Capture));   // a mode this phone cannot do counts as off
   // The camera says what it really settled on (it falls back to off when the 4K picture is not possible); until then the wish counts.
@@ -536,6 +541,7 @@ export default function Record() {
         hideEmptyShuttle: HIDE_EMPTY_SHUTTLE,
         trail: shuttleOn ? trailFrame.current : undefined,
         shuttleMap: shuttleOn ? shuttleMapRef.current : undefined,
+        mark: markRef.current,
       }));
     };
     push();
