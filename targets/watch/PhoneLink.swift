@@ -24,8 +24,9 @@ final class PhoneLink: NSObject, ObservableObject, WCSessionDelegate {
 
   // MARK: to the phone
 
-  /// "point" (with side "A" or "B"), "undo", "swap" (turn the last automatic point round) or "end".
-  func send(_ command: String, side: String? = nil) {
+  /// "point" (with side "A" or "B"), "undo", "swap" (turn the last automatic point round), "confirm" (the point waiting for a
+  /// check is right; with its index) or "end". `index` says which point a confirm or swap was for.
+  func send(_ command: String, side: String? = nil, index: Int? = nil) {
     let session = WCSession.default
     guard session.activationState == .activated, session.isReachable else {
       flash("Phone not reachable")
@@ -34,6 +35,7 @@ final class PhoneLink: NSObject, ObservableObject, WCSessionDelegate {
     }
     var message: [String: Any] = ["command": command]
     if let side = side { message["side"] = side }
+    if let index = index { message["index"] = index }
     session.sendMessage(message, replyHandler: { _ in }, errorHandler: { [weak self] _ in
       DispatchQueue.main.async {
         self?.flash("The phone did not answer")
@@ -55,9 +57,9 @@ final class PhoneLink: NSObject, ObservableObject, WCSessionDelegate {
     guard let json = message["state"] as? String, let data = json.data(using: .utf8),
           let next = try? JSONDecoder().decode(RallyState.self, from: data) else { return }
     DispatchQueue.main.async {
-      // a point was played: tap the wrist
-      if let old = self.state, (next.points ?? 0) != (old.points ?? 0) {
-        WKInterfaceDevice.current().play(.click)
+      // a point was played: tap the wrist (harder when it is waiting for Confirm or Swap)
+      if let old = self.state, (next.points ?? 0) != (old.points ?? 0) || (next.pendIdx != nil && next.pendIdx != old.pendIdx) {
+        WKInterfaceDevice.current().play(next.pendIdx != nil ? .notification : .click)
       }
       self.state = next
     }

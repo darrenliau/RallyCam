@@ -21,7 +21,7 @@ import { RecorderView, isExpoGo, usesNativeCapture } from '../camera/RecorderVie
 import { Capture, type ShuttleModelStatus } from '../../modules/rallycam-export/src/capture';
 import type { RecorderHandle } from '../camera/types';
 import { Button } from '../components/ui';
-import { createMatch, finishMatch, saveOverlay, saveRallies, setOverlayVideo, setProvisionalVideo } from '../db/matches';
+import { countUndoneAuto, createMatch, finishMatch, saveOverlay, saveRallies, setOverlayVideo, setProvisionalVideo } from '../db/matches';
 import { EXPERIMENTS, HIDE_EMPTY_SHUTTLE } from '../config';
 import { buildLiveScene } from '../export/ass';
 import { canExportOnDevice } from '../export/nativeExport';
@@ -49,6 +49,7 @@ import { ModelTrackFilter } from '../analysis/modelTrack';
 import { PlayerMotion } from '../analysis/playerMotion';
 import { CONTINUE_S, isContinuation, isRallyOver, judgeRally, judgeServe, serveProblem, type Verdict } from '../analysis/rallyEnd';
 import { addRally, editRally, newMatch, sideLabel, undoLast } from '../engine/scoring';
+import { closePending, confirmPoint, describeAccuracy, newAutoConfirm, pendingIndex, suggestionAccuracy, swapPoint } from '../engine/confirm';
 import { formatClock, resultLine } from '../engine/format';
 import type { Court, MatchConfig, MatchState, Side } from '../engine/types';
 import { colors } from '../theme';
@@ -420,6 +421,8 @@ export default function Record() {
   const shotRecords = useRef<ShotRecord[]>([]);
   const lastShot = useRef<{ at: number; shot: NonNullable<ShuttleStats['lastShot']> } | null>(null);
   const shotTypesOn = shuttleOn && settings.shotTypes;
+  // automatic points wait for Confirm or Swap (engine/confirm.ts); only meaningful when the camera gives points
+  const confirmOn = shuttleOn && settings.confirmPoints;
   // Auto-framing: a view window that starts tight and widens when play nears the edge (see framing.ts). Only in builds whose camera can do it.
   const framingMode = effectiveFraming(settings.framing, framingAvailability(Capture));   // a mode this phone cannot do counts as off
   // The camera says what it really settled on (it falls back to off when the 4K picture is not possible); until then the wish counts.
@@ -488,6 +491,10 @@ export default function Record() {
   const keepEstimatorOnce = useRef(false);
   const inferPointRef = useRef<(side: Side, court?: Court) => void>(() => {});
   const flagPointRef = useRef<() => void>(() => {});
+  // "Confirm points": closes a point nobody tapped when the next serve is seen (who served, when known)
+  const closePendingRef = useRef<(serverSide?: Side) => void>(() => {});
+  // automatic points taken back with Undo in this game (wrong suggestions; also saved with the game)
+  const undoneAuto = useRef(0);
   const serveRef = useRef(state.serve);
   serveRef.current = state.serve;
   const judgeCtx = useRef({ recording: false, over: false, singles: config.type === 'singles' });
@@ -689,6 +696,7 @@ export default function Record() {
             const obs = hitterSide(frameToScreen({ x: tr0.firstImage.x, y: tr0.firstImage.y }, geometry()), latest.current.tracks, mapRef.current);
             if (obs) {
               if (ns.open) inferPointRef.current(obs.side, courtOfServer(obs.side, obs.track.u));
+              else if (pendingIndex(liveState.current) != null) closePendingRef.current(obs.side); // nobody tapped: mark it for Review
               else if (ns.winner !== obs.side) flagPointRef.current();
             }
           }
@@ -772,7 +780,7 @@ export default function Record() {
       };
       const t = tally.current;
       const act = motion.activity(Date.now() / 1000, 1.5);
-      setShuttleDiag(`players moving: ${act === undefined ? 'unknown' : `${act.toFixed(1)} m/s`}\nscore guesses: ${t.shown} given, ${t.flipped} swapped by you, ${t.notServe} ignored (no serve), ${t.cutShort} cut short, ${hitCheck.current.undecided} undecided; last hitter by player vs serve order: ${hitCheck.current.agree} agree, ${hitCheck.current.differ} differ; points from the next serve: ${hitCheck.current.fromServe}, next serve disagreed: ${hitCheck.current.serveDisagrees}\n${modelLine()}\nshuttle: ${st.shuttleFrames} frames, candidates ${st.shuttleLastCandidates}, with candidates ${st.shuttleWithCandidates}, tracked ${st.shuttleConfirmed}, shaky ${st.shuttleShaky}`);
+      setShuttleDiag(`points confirmed: ${describeAccuracy(suggestionAccuracy(liveState.current.rallies, undoneAuto.current))}\nplayers moving: ${act === undefined ? 'unknown' : `${act.toFixed(1)} m/s`}\nscore guesses: ${t.shown} given, ${t.flipped} swapped by you, ${t.notServe} ignored (no serve), ${t.cutShort} cut short, ${hitCheck.current.undecided} undecided; last hitter by player vs serve order: ${hitCheck.current.agree} agree, ${hitCheck.current.differ} differ; points from the next serve: ${hitCheck.current.fromServe}, next serve disagreed: ${hitCheck.current.serveDisagrees}\n${modelLine()}\nshuttle: ${st.shuttleFrames} frames, candidates ${st.shuttleLastCandidates}, with candidates ${st.shuttleWithCandidates}, tracked ${st.shuttleConfirmed}, shaky ${st.shuttleShaky}`);
     }, 120);
     return () => { sub.remove(); clearInterval(id); setShuttle(null); setTrail([]); trailFrame.current = []; shuttleMapRef.current = null; setShuttleMap(null); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -838,7 +846,7 @@ export default function Record() {
   useEffect(() => {
     if (!suggestion || !recordingStarted.current) return;
     const now = Date.now() - startedAt.current;
-    const next = addRally(state, { winner: suggestion.winner, startMs: lastEnd.current, endMs: now, source: 'auto', confidence: suggestion.confidence });
+    const next = addRally(closePending(state), { winner: suggestion.winner, startMs: lastEnd.current, endMs: now, source: 'auto', confidence: suggestion.confidence, confirm: newAutoConfirm(confirmOn) });
     lastEnd.current = now;
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
     tally.current.agreed += 1;
@@ -853,8 +861,32 @@ export default function Record() {
     tally.current.agreed -= 1;
     tally.current.flipped += 1;
     setAutoPoint(null);
-    persist(editRally(state, autoPoint.index, { winner: autoPoint.winner === 'A' ? 'B' : 'A', source: 'manual' }));
+    const r = state.rallies[autoPoint.index];
+    persist(r.confirm ? swapPoint(state, autoPoint.index) : editRally(state, autoPoint.index, { winner: autoPoint.winner === 'A' ? 'B' : 'A', source: 'manual' }));
   }, [state, persist, autoPoint]);
+
+  // "Confirm points": the point waiting for a tap, and the taps (here and on the watch, which names the point it was shown)
+  const pendingAt = pendingIndex(state);
+  const confirmPending = useCallback((index?: number) => {
+    const i = pendingIndex(state);
+    if (i == null || (index != null && index !== i)) return;
+    setAutoPoint(null);
+    persist(confirmPoint(state, i));
+  }, [state, persist]);
+  const swapPending = useCallback((index?: number) => {
+    const i = pendingIndex(state);
+    if (i == null || (index != null && index !== i)) return;
+    tally.current.agreed -= 1;
+    tally.current.flipped += 1;
+    setAutoPoint(null);
+    persist(swapPoint(state, i));
+  }, [state, persist]);
+  // The next serve came and nobody had tapped: the point stays as suggested and is marked for Review (disputed if the other side served)
+  closePendingRef.current = (serverSide) => {
+    if (pendingIndex(state) == null) return;
+    setAutoPoint(null);
+    persist(closePending(state, serverSide));
+  };
 
   // A rally ended with the shuttle lost, and now someone has served: they won it. The serve is already being tracked, so the point is
   // added without resetting the estimator.
@@ -863,7 +895,7 @@ export default function Record() {
     const expected = { A: addRally(state, { winner: 'A', source: 'auto' }).serve, B: addRally(state, { winner: 'B', source: 'auto' }).serve };
     const r = inferWinnerFromServe(expected, { side, court });
     const at = Date.now() - startedAt.current;
-    const next = addRally(state, { winner: r.winner, startMs: lastEnd.current, endMs: at, source: 'auto', confidence: r.confidence });
+    const next = addRally(closePending(state), { winner: r.winner, startMs: lastEnd.current, endMs: at, source: 'auto', confidence: r.confidence, confirm: newAutoConfirm(confirmOn) });
     lastEnd.current = at;
     keepEstimatorOnce.current = true;
     hitCheck.current.fromServe += 1;
@@ -903,13 +935,22 @@ export default function Record() {
     nextServe.current = null;
     continuing.current = false;
     const now = Date.now() - startedAt.current;
-    const next = addRally(state, { winner, startMs: lastEnd.current, endMs: now, source: 'manual' });
+    const next = addRally(closePending(state), { winner, startMs: lastEnd.current, endMs: now, source: 'manual' });
     lastEnd.current = now;
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
     persist(next);
   }, [state, persist]);
 
-  const onUndo = () => { nextServe.current = null; persist(undoLast(state)); };
+  const onUndo = () => {
+    nextServe.current = null;
+    const last = state.rallies[state.rallies.length - 1];
+    // taking back an automatic point that was being confirmed: the camera's suggestion was wrong
+    if (last?.source === 'auto' && last.confirm && last.confirm !== 'confirmed' && last.confirm !== 'swapped') {
+      undoneAuto.current += 1;
+      getMatchId().then(countUndoneAuto).catch(() => {});
+    }
+    persist(undoLast(state));
+  };
 
   const endingRef = useRef(false);
   // Cover the screen, turn the phone to portrait and wait for it to finish turning, then leave. Leaving first would show the landscape
@@ -927,6 +968,7 @@ export default function Record() {
     if (!recordingStarted.current && state.rallies.length === 0) { goBack(); return; } // nothing was recorded
     endingRef.current = true;
     setEnding(true);
+    if (pendingIndex(state) != null) await persist(closePending(state));
     const uri = await recorder.current?.stop().catch((e) => { setRecError(`The video could not be finished: ${e?.message ?? e}`); return undefined; });
     const id = await getMatchId();
     if (recordingStarted.current) {
@@ -963,7 +1005,7 @@ export default function Record() {
     tally.current.agreed -= 1;
     tally.current.flipped += 1;
     setAutoPoint(null);
-    persist(editRally(state, i, { winner: last.winner === 'A' ? 'B' : 'A', source: 'manual' }));
+    persist(last.confirm ? swapPoint(state, i) : editRally(state, i, { winner: last.winner === 'A' ? 'B' : 'A', source: 'manual' }));
   };
 
   // --- The camera moved? Once recording, the picture is compared with the one at the moment the court was locked. A small steady move
@@ -1016,8 +1058,13 @@ export default function Record() {
 
   // --- The Apple Watch: it shows what the camera sees and the score, and its buttons come back here ---
   // The latest versions of the actions, for the listener below, which is set up once
-  const watchActions = useRef({ point: (_side: Side) => {}, undo: () => {}, swap: () => {}, end: () => {}, lock: () => {} });
-  watchActions.current = { point: onPoint, undo: onUndo, swap: swapLastPoint, end: () => { endMatch(); }, lock: lockCourt };
+  const watchActions = useRef({ point: (_side: Side) => {}, undo: () => {}, swap: (_index?: number) => {}, confirm: (_index: number) => {}, end: () => {}, lock: () => {} });
+  watchActions.current = {
+    point: onPoint, undo: onUndo,
+    swap: (index) => (pendingIndex(state) != null ? swapPending(index) : swapLastPoint()),
+    confirm: confirmPending,
+    end: () => { endMatch(); }, lock: lockCourt,
+  };
   // whether the court is still being set up (not locked, not being tapped, no lens switching), for the lock command
   const watchCtx = useRef({ aligning: true, busy: false });
   watchCtx.current = { aligning, busy: !!tapPoints || lensBusy || courtFinder === 'finding' };
@@ -1035,6 +1082,7 @@ export default function Record() {
         ending: endingRef.current,
         rallies: st.rallies.length,
         lastSource: last?.source,
+        pending: pendingIndex(st),
         aligning: watchCtx.current.aligning,
         busy: watchCtx.current.busy,
       });
@@ -1043,7 +1091,8 @@ export default function Record() {
       switch (cmd.kind) {
         case 'point': watchActions.current.point(cmd.side); break;
         case 'undo': watchActions.current.undo(); break;
-        case 'swap': watchActions.current.swap(); break;
+        case 'swap': watchActions.current.swap(cmd.index); break;
+        case 'confirm': watchActions.current.confirm(cmd.index); break;
         case 'end': watchActions.current.end(); break;
         case 'lock': watchActions.current.lock(); break;
         default: break; // starting a game is for the rest of the app (src/components/WatchLink.tsx)
@@ -1054,7 +1103,7 @@ export default function Record() {
   // Tell the watch how the game stands: when anything it shows changes, and as the clock ticks
   useEffect(() => {
     if (!Capture || !usesNativeCapture) return;
-    Capture.sendWatchState(buildWatchState({ state, recording, elapsedMs: elapsed, fps, freeBytes: freeSpaceBytes(), locked: !aligning, training }));
+    Capture.sendWatchState(buildWatchState({ state, recording, elapsedMs: elapsed, fps, freeBytes: freeSpaceBytes(), locked: !aligning, training, pendingIndex: pendingIndex(state) }));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [state, recording, Math.floor(elapsed / 1000), fps, aligning, training]);
   // The picture for the watch, while this screen is open (so the framing can be checked before the court is locked too)
@@ -1232,7 +1281,17 @@ export default function Record() {
         </View>
       )}
 
-      {autoPoint && state.rallies.length === autoPoint.index + 1 && !aligning && !cutNote && (
+      {pendingAt != null && !aligning && !cutNote && (
+        <View style={[s.banner, { top: T + 8, left: (width - 380) / 2, width: 380 }]}>
+          <Text style={s.bannerText}>Point to {sideLabel(state.config, state.rallies[pendingAt].winner)}?</Text>
+          <View style={s.suggestRow}>
+            <Button label="Confirm" onPress={() => confirmPending(pendingAt)} style={s.suggestBtn} />
+            <Button kind="ghost" label="Swap" onPress={() => swapPending(pendingAt)} style={s.suggestBtn} />
+          </View>
+        </View>
+      )}
+
+      {pendingAt == null && autoPoint && state.rallies.length === autoPoint.index + 1 && !aligning && !cutNote && (
         <View style={[s.banner, { top: T + 8, left: (width - 360) / 2, width: 360 }]}>
           <Text style={s.bannerText}>Point to {sideLabel(state.config, autoPoint.winner)} (automatic)</Text>
           <View style={s.suggestRow}>

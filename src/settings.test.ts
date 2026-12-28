@@ -28,6 +28,8 @@ describe('parseSetting', () => {
     expect(parseSetting('lastGame', 'garbage')).toBeUndefined();
     expect(parseSetting('keepAnalysisCopy', '1')).toBe(true);
     expect(parseSetting('keepAnalysisCopy', 'x')).toBeUndefined();
+    expect(parseSetting('confirmPoints', '0')).toBe(false);
+    expect(parseSetting('confirmPoints', '1')).toBe(true);
     expect(parseSetting('lens', 'ultra-wide')).toBe('ultra-wide');
     expect(parseSetting('lens', 'fisheye')).toBeUndefined();
     expect(parseSetting('framing', 'crop')).toBe('crop');

@@ -21,7 +21,15 @@ export interface Rally {
   /** 0-1. Low values are flagged for the user to check. */
   confidence?: number;
   source: 'auto' | 'manual';
+  /**
+   * For an automatic point, with "Confirm points" on: whether someone checked it. `pending` is waiting for a tap (until the next serve
+   * or point), `unconfirmed` was not checked in time, `disputed` was not checked and the next serve suggests the other side won,
+   * `confirmed` was confirmed as suggested, `swapped` was turned round by a tap. Absent on manual points and older games.
+   */
+  confirm?: ConfirmState;
 }
+
+export type ConfirmState = 'pending' | 'unconfirmed' | 'disputed' | 'confirmed' | 'swapped';
 
 export interface GameScore {
   A: number;

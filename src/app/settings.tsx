@@ -95,6 +95,17 @@ export default function Settings() {
             </View>
             <Switch value={settings.experimentalShuttle} onValueChange={(v) => updateSettings({ experimentalShuttle: v })} accessibilityLabel="Experimental shuttle tracking" />
           </View>
+          {settings.experimentalShuttle && (
+            <View style={s.row}>
+              <View style={{ flex: 1 }}>
+                <Label>Confirm points</Label>
+                <Text style={s.muted}>
+                  When the camera ends a rally, it suggests who won on the phone and the Apple Watch. One tap confirms it, one tap swaps it. The point is on the score either way; ones nobody checked before the next serve are marked in Review.
+                </Text>
+              </View>
+              <Switch value={settings.confirmPoints} onValueChange={(v) => updateSettings({ confirmPoints: v })} accessibilityLabel="Confirm points" />
+            </View>
+          )}
           {EXPERIMENTS && (
             <View style={s.row}>
               <View style={{ flex: 1 }}>

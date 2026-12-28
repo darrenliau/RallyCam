@@ -19,7 +19,7 @@ const state = {
 } as unknown as MatchState;
 const match: MatchRecord = {
   id: 'mx1-abc', createdAt: 1797000000000, videoUri: 'file:///v.mov', overlayVideoUri: null, durationMs: 15000,
-  status: 'done', venueName: 'Hall', state,
+  status: 'done', venueName: 'Hall', autoUndone: 0, state,
 };
 
 describe('buildGameExport', () => {

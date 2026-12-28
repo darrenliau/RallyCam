@@ -20,6 +20,7 @@ interface MatchRow {
   venue_name: string | null;
   overlay_video_uri: string | null;
   training: number;
+  auto_undone: number | null;
 }
 
 interface RallyRow {
@@ -31,7 +32,10 @@ interface RallyRow {
   shots: number | null;
   confidence: number | null;
   source: 'auto' | 'manual';
+  confirm: string | null;
 }
+
+const CONFIRM_STATES = ['pending', 'unconfirmed', 'disputed', 'confirmed', 'swapped'] as const;
 
 export interface MatchRecord {
   id: string;
@@ -42,6 +46,8 @@ export interface MatchRecord {
   durationMs: number | null;
   status: 'live' | 'done';
   venueName: string | null;
+  /** Automatic points taken back with Undo in this game (wrong suggestions; see engine/confirm.ts). */
+  autoUndone: number;
   state: MatchState;
 }
 
@@ -54,6 +60,7 @@ const toRally = (r: RallyRow): Rally => ({
   shots: r.shots ?? undefined,
   confidence: r.confidence ?? undefined,
   source: r.source,
+  ...((CONFIRM_STATES as readonly string[]).includes(r.confirm ?? '') ? { confirm: r.confirm as Rally['confirm'] } : {}),
 });
 
 function toRecord(m: MatchRow, rallies: RallyRow[]): MatchRecord {
@@ -72,6 +79,7 @@ function toRecord(m: MatchRow, rallies: RallyRow[]): MatchRecord {
     durationMs: m.duration_ms,
     status: m.status,
     venueName: m.venue_name,
+    autoUndone: m.auto_undone ?? 0,
     state: replay(config, rallies.sort((a, b) => a.idx - b.idx).map(toRally)),
   };
 }
@@ -95,12 +103,18 @@ export function saveRallies(matchId: string, rallies: Rally[]): Promise<void> {
       for (let i = 0; i < rallies.length; i++) {
         const r = rallies[i];
         await db.runAsync(
-          'INSERT INTO rallies (match_id, idx, winner, start_ms, end_ms, shots, confidence, source) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
-          matchId, i, r.winner, r.startMs ?? null, r.endMs ?? null, r.shots ?? null, r.confidence ?? null, r.source,
+          'INSERT INTO rallies (match_id, idx, winner, start_ms, end_ms, shots, confidence, source, confirm) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+          matchId, i, r.winner, r.startMs ?? null, r.endMs ?? null, r.shots ?? null, r.confidence ?? null, r.source, r.confirm ?? null,
         );
       }
     });
   });
+}
+
+/** An automatic point was taken back with Undo: it counts as a wrong suggestion (engine/confirm.ts suggestionAccuracy). */
+export async function countUndoneAuto(matchId: string): Promise<void> {
+  const db = await getDb();
+  await db.runAsync('UPDATE matches SET auto_undone = auto_undone + 1 WHERE id = ?', matchId);
 }
 
 export async function finishMatch(matchId: string, videoUri: string | null, durationMs: number): Promise<void> {

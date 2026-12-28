@@ -84,5 +84,13 @@ async function open() {
       PRAGMA user_version = 5;
     `);
   }
+  if (version < 6) {
+    // "Confirm points": whether each automatic point was confirmed (see engine/confirm.ts), and automatic points taken back with Undo
+    await db.execAsync(`
+      ALTER TABLE rallies ADD COLUMN confirm TEXT;
+      ALTER TABLE matches ADD COLUMN auto_undone INTEGER NOT NULL DEFAULT 0;
+      PRAGMA user_version = 6;
+    `);
+  }
   return db;
 }

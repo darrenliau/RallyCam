@@ -68,6 +68,8 @@ public class RallyCamCaptureModule: Module {
         var payload: [String: Any] = [:]
         if let command = message["command"] as? String { payload["command"] = command }
         if let side = message["side"] as? String { payload["side"] = side }
+        // which point a confirm or swap was for (a number from the watch)
+        if let index = message["index"] as? Int { payload["index"] = index }
         DispatchQueue.main.async { self?.sendEvent("onWatchCommand", payload) }
       }
       WatchBridge.shared.start()

@@ -15,7 +15,8 @@ import WatchConnectivity
 final class WatchBridge: NSObject, WCSessionDelegate {
   static let shared = WatchBridge()
 
-  /// Called (on any thread) with a command message from the watch: ["command": "point" | "undo" | "swap" | "end", "side": "A" | "B"].
+  /// Called (on any thread) with a command message from the watch: ["command": "point" | "undo" | "swap" | "confirm" | "end",
+  /// "side": "A" | "B", "index": the point a confirm or swap was for].
   var onCommand: (([String: Any]) -> Void)?
 
   private let lock = NSLock()
