@@ -1,6 +1,7 @@
 {
   "name": "rallycam",
   "version": "1.0.0",
+  "license": "UNLICENSED",
   "main": "expo-router/entry",
   "dependencies": {
     "@bacons/apple-targets": "5.0.0",
