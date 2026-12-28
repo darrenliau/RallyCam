@@ -1,5 +1,5 @@
 /**
- * Test features (debug panel, simulated players, the "Shuttle model" and "Keep a clean copy" switches, shuttle and automatic scoring
+ * Test features (debug panel, simulated players, the shot types and auto-framing switches, shuttle and automatic scoring
  * cards) show in every build: development, release and TestFlight. Only a store build leaves them out, and that is made with
  * EXPO_PUBLIC_STORE_BUILD=1, which the `production` profile in eas.json sets (the `testflight` profile sets it back to 0).
  */

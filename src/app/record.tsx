@@ -29,7 +29,7 @@ import { reference, shiftFrom, type Reference } from '../analysis/cameraShift';
 import { followCorners, judgeShift } from '../analysis/courtFollow';
 import { buildWatchState, parseWatchCommand, watchCommandAllowed } from '../watchBridge';
 import { extensionOf, formatBytes, freeSpaceBytes, keepFile, newShuttleLogFile, shuttleLogUriFor } from '../export/storage';
-import { FOOTAGE_PRESET, LENS_LABEL, QUALITY, mbPerMinute, nextLensName, updateSettings, useSettings } from '../settings';
+import { ALWAYS, FOOTAGE_PRESET, LENS_LABEL, QUALITY, mbPerMinute, nextLensName, updateSettings, useSettings } from '../settings';
 import { getVenue, saveVenueCorners, type Venue } from '../db/venues';
 import { decodeBase64 } from '../analysis/base64';
 import { courtDistance, courtOutlineDistance, findCourtsInLooks, type CourtFit } from '../analysis/courtLines';
@@ -455,7 +455,7 @@ export default function Record() {
   );
   // The trained shuttle model (TrackNetV3), when switched on in Settings and present in the build. While it is loading or if it
   // cannot be used, the simple tracker keeps running.
-  const modelWanted = shuttleOn && settings.shuttleModel;
+  const modelWanted = shuttleOn && ALWAYS.shuttleModel;
   const [modelStatus, setModelStatus] = useState<ShuttleModelStatus | null>(null);
   const modelActive = modelWanted && modelStatus?.state === 'ready';
   const modelFilter = useRef(new ModelTrackFilter()).current;
@@ -776,7 +776,7 @@ export default function Record() {
       const modelLine = () => {
         if (!modelWanted) return 'shuttle model: off';
         const m = native.getShuttleModelStatus();
-        return `shuttle model: ${m.state}${m.problem ? ` (${m.problem})` : ''}, ${m.predictMs.toFixed(0)} ms a window, ${m.detections} sightings, ${m.windows} windows, ${m.windowsDropped} dropped, ${m.framesDropped} frames dropped${modelActive ? ', simple tracker off' : ', simple tracker running'}, court gate ${regionRef.current ? 'on' : 'off'}, looking at ${!settings.cropModel ? 'the whole frame (crop off)' : viewFull.current ? 'the whole frame (shuttle left the crop)' : 'the court crop'}`;
+        return `shuttle model: ${m.state}${m.problem ? ` (${m.problem})` : ''}, ${m.predictMs.toFixed(0)} ms a window, ${m.detections} sightings, ${m.windows} windows, ${m.windowsDropped} dropped, ${m.framesDropped} frames dropped${modelActive ? ', simple tracker off' : ', simple tracker running'}, court gate ${regionRef.current ? 'on' : 'off'}, looking at ${!ALWAYS.cropModel ? 'the whole frame (crop off)' : viewFull.current ? 'the whole frame (shuttle left the crop)' : 'the court crop'}`;
       };
       const t = tally.current;
       const act = motion.activity(Date.now() / 1000, 1.5);
@@ -790,21 +790,21 @@ export default function Record() {
   useEffect(() => {
     const native = Capture;
     if (!native || !modelWanted) return;
-    const crop = aligning || !settings.cropModel || framingMode === 'lens' ? null : modelCrop(shuttleRoiFromCorners(corners, geometry()), FRAME_ASPECT);
+    const crop = aligning || !ALWAYS.cropModel || framingMode === 'lens' ? null : modelCrop(shuttleRoiFromCorners(corners, geometry()), FRAME_ASPECT);
     cropGuard.setCrop(crop);
     viewFull.current = false;
     native.setShuttleModelFull(false);
     native.setShuttleModelCrop(crop?.x ?? 0, crop?.y ?? 0, crop?.w ?? 0, crop?.h ?? 0);
     return () => { native.setShuttleModelCrop(0, 0, 0, 0); native.setShuttleModelFull(false); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [modelWanted, aligning, corners, width, height, settings.cropModel, framingMode]);
+  }, [modelWanted, aligning, corners, width, height, ALWAYS.cropModel, framingMode]);
 
   useEffect(() => {
-    const region = aligning || !settings.courtOnly ? null : courtRegion(cornersToFrame(corners, { frameAspect: FRAME_ASPECT, screenW: width, screenH: height }));
+    const region = aligning || !ALWAYS.courtOnly ? null : courtRegion(cornersToFrame(corners, { frameAspect: FRAME_ASPECT, screenW: width, screenH: height }));
     regionRef.current = region;
     modelFilter.setRegion(region);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [aligning, corners, width, height, settings.courtOnly]);
+  }, [aligning, corners, width, height, ALWAYS.courtOnly]);
 
   useEffect(() => {
     if (keepEstimatorOnce.current) {
@@ -1032,11 +1032,11 @@ export default function Record() {
         if (call.kind === 'in-place') {
           if (following) { following = false; setDragged(locked); }
           setCourtNote(null);
-        } else if (call.kind === 'follow' && settings.courtFollow) {
+        } else if (call.kind === 'follow' && ALWAYS.courtFollow) {
           following = true;
           setDragged(followCorners(locked, { dx: call.dx, dy: call.dy }, { frameAspect: FRAME_ASPECT, screenW: sizeRef.current.width, screenH: sizeRef.current.height }));
           setCourtNote({ text: `The camera moved a little (${(Math.hypot(call.dx, call.dy) * 100).toFixed(1)}%), so the court moved with it.`, warn: false });
-        } else if (call.kind === 'lost' || (call.kind === 'follow' && !settings.courtFollow)) {
+        } else if (call.kind === 'lost' || (call.kind === 'follow' && !ALWAYS.courtFollow)) {
           setCourtNote({ text: 'The phone or tripod has moved. Tap Re-align court to set the court again.', warn: true });
         }
       } catch {
@@ -1048,7 +1048,7 @@ export default function Record() {
     timer = setTimeout(look, 1500);
     return () => { alive = false; if (timer) clearTimeout(timer); setCourtNote(null); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [recording, aligning, footage, settings.courtFollow]);
+  }, [recording, aligning, footage, ALWAYS.courtFollow]);
   // a note that the court followed a small move goes away by itself
   useEffect(() => {
     if (!courtNote || courtNote.warn) return;

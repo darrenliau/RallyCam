@@ -71,6 +71,17 @@ export default function Settings() {
         <Text style={s.value}>{formatBytes(storage.used)} <Text style={s.muted}>used by {storage.count} video{storage.count === 1 ? '' : 's'}</Text></Text>
         <Text style={s.value}>{Number.isFinite(storage.free) ? formatBytes(storage.free) : '–'} <Text style={s.muted}>free on this phone</Text></Text>
         <Text style={s.muted}>To free space, open a game and tap "Delete video". The score and stats are kept.</Text>
+        {usesNativeCapture && (
+          <View style={[s.row, { marginTop: 6 }]}>
+            <View style={{ flex: 1 }}>
+              <Label>Keep a clean copy</Label>
+              <Text style={s.muted}>
+                Also saves each game with no score or tags drawn on it, 960 pixels wide, about {Math.round(ANALYSIS_MB_PER_MINUTE)} MB a minute on top of the normal video. The rally analysis video and shuttle tracking afterwards are made from it.
+              </Text>
+            </View>
+            <Switch value={settings.keepAnalysisCopy} onValueChange={(v) => updateSettings({ keepAnalysisCopy: v })} accessibilityLabel="Keep a clean copy" />
+          </View>
+        )}
       </Card>
 
       {usesNativeCapture && (
@@ -90,10 +101,10 @@ export default function Settings() {
         <Card style={{ gap: 6 }}>
           <View style={s.row}>
             <View style={{ flex: 1 }}>
-              <Label>Shuttle tracking · experimental</Label>
-              <Text style={s.muted}>Tries to follow the shuttle with the camera and shows its path. It is an early test and will often be wrong. Leave it off for normal games.</Text>
+              <Label>Automatic scoring</Label>
+              <Text style={s.muted}>Follows the shuttle with the camera to give points by itself and draws its path. It is still being tuned, so check the points (see Confirm points below), or leave it off and score with the buttons or the watch.</Text>
             </View>
-            <Switch value={settings.experimentalShuttle} onValueChange={(v) => updateSettings({ experimentalShuttle: v })} accessibilityLabel="Experimental shuttle tracking" />
+            <Switch value={settings.experimentalShuttle} onValueChange={(v) => updateSettings({ experimentalShuttle: v })} accessibilityLabel="Automatic scoring" />
           </View>
           {settings.experimentalShuttle && (
             <View style={s.row}>
@@ -107,21 +118,10 @@ export default function Settings() {
             </View>
           )}
           {EXPERIMENTS && (
-            <View style={s.row}>
-              <View style={{ flex: 1 }}>
-                <Label>Shuttle model · experimental</Label>
-                <Text style={s.muted}>
-                  Uses the trained TrackNetV3 model on the Neural Engine instead of the simple tracker. It needs the model file in the build (see ios/Models/README.md) and Shuttle tracking above to be on. If the file is missing, the simple tracker is used and the debug panel says so.
-                </Text>
-              </View>
-              <Switch value={settings.shuttleModel} onValueChange={(v) => updateSettings({ shuttleModel: v })} accessibilityLabel="Shuttle model" />
-            </View>
-          )}
-          {EXPERIMENTS && (
             <View style={{ gap: 6 }}>
               <Label>Auto-framing · experimental</Label>
               <Text style={s.muted}>
-                Start with a closer view (about the 1x lens) and widen gradually, in the preview and the saved video, when a player or the shuttle nears the edge. Crop: a moving window cut from a 4K picture. Lens: the real lens zooms. Needs Shuttle tracking above and a phone and build that can do it; a mode that cannot is greyed out with the reason.
+                Start with a closer view (about the 1x lens) and widen gradually, in the preview and the saved video, when a player or the shuttle nears the edge. Crop: a moving window cut from a 4K picture. Lens: the real lens zooms. Needs Automatic scoring above and a phone and build that can do it; a mode that cannot is greyed out with the reason.
               </Text>
               {FRAMING_MODES.map((m: FramingMode) => {
                 const avail = framingAvailability(Capture)[m];
@@ -143,43 +143,10 @@ export default function Settings() {
               <View style={{ flex: 1 }}>
                 <Label>Shot types · experimental</Label>
                 <Text style={s.muted}>
-                  Names each shot (serve, clear, drop, smash, net shot, drive) and draws a stick figure of how it was hit, using the body pose of the players nearest the shuttle. Needs Shuttle tracking above to be on and the players to be tracked. A hot phone slows it down or stops it.
+                  Names each shot (serve, clear, drop, smash, net shot, drive) and draws a stick figure of how it was hit, using the body pose of the players nearest the shuttle. Needs Automatic scoring above to be on and the players to be tracked. A hot phone slows it down or stops it.
                 </Text>
               </View>
               <Switch value={settings.shotTypes} onValueChange={(v) => updateSettings({ shotTypes: v })} accessibilityLabel="Shot types" />
-            </View>
-          )}
-          {EXPERIMENTS && (
-            <View style={s.row}>
-              <View style={{ flex: 1 }}>
-                <Label>Follow camera moves · experimental</Label>
-                <Text style={s.muted}>
-                  While recording, checks every few seconds whether the phone or tripod has moved. A small steady move moves the court with it; a big one shows a warning to set the court again. Turn it off if the court ever jumps for no reason.
-                </Text>
-              </View>
-              <Switch value={settings.courtFollow} onValueChange={(v) => updateSettings({ courtFollow: v })} accessibilityLabel="Follow camera moves" />
-            </View>
-          )}
-          {EXPERIMENTS && settings.shuttleModel && (
-            <View style={s.row}>
-              <View style={{ flex: 1 }}>
-                <Label>Crop to the court · experimental</Label>
-                <Text style={s.muted}>
-                  Shows the model only the court and the air above it, so the shuttle is bigger to it. If the shuttle leaves that area it looks at the whole picture for a couple of seconds. Turn it off to always look at the whole picture.
-                </Text>
-              </View>
-              <Switch value={settings.cropModel} onValueChange={(v) => updateSettings({ cropModel: v })} accessibilityLabel="Crop the shuttle model to the court" />
-            </View>
-          )}
-          {EXPERIMENTS && settings.shuttleModel && (
-            <View style={s.row}>
-              <View style={{ flex: 1 }}>
-                <Label>Only this court · experimental</Label>
-                <Text style={s.muted}>
-                  Ignores shuttles that are not over the court you aligned, so the courts beside it do not count. Turn it off if shuttles on your own court are being missed.
-                </Text>
-              </View>
-              <Switch value={settings.courtOnly} onValueChange={(v) => updateSettings({ courtOnly: v })} accessibilityLabel="Follow the shuttle only over this court" />
             </View>
           )}
         </Card>
@@ -192,19 +159,6 @@ export default function Settings() {
         </Card>
       )}
 
-      {usesNativeCapture && EXPERIMENTS && (
-        <Card style={{ gap: 6 }}>
-          <View style={s.row}>
-            <View style={{ flex: 1 }}>
-              <Label>Keep a clean copy · experimental</Label>
-              <Text style={s.muted}>
-                Also saves each game with no overlay drawn on it, 960 pixels wide, about {Math.round(ANALYSIS_MB_PER_MINUTE)} MB a minute on top of the normal video. The shuttle model needs a picture without the score and tags on it. Share it from the game's page.
-              </Text>
-            </View>
-            <Switch value={settings.keepAnalysisCopy} onValueChange={(v) => updateSettings({ keepAnalysisCopy: v })} accessibilityLabel="Keep a clean copy for analysis" />
-          </View>
-        </Card>
-      )}
 
       <Pressable onPress={() => router.push('/guide')} accessibilityRole="button">
         <Card><Text style={s.link}>How RallyCam works ›</Text></Card>

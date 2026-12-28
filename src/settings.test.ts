@@ -19,17 +19,16 @@ describe('parseSetting', () => {
     expect(parseSetting('quality', 'small')).toBe('small');
     expect(parseSetting('guideSeen', '1')).toBe(true);
     expect(parseSetting('experimentalShuttle', '0')).toBe(false);
-    expect(parseSetting('shuttleModel', '1')).toBe(true);
-    expect(parseSetting('cropModel', '0')).toBe(false);
-    expect(parseSetting('courtOnly', '1')).toBe(true);
     expect(parseSetting('watchPreview', '0')).toBe(false);
-    expect(parseSetting('courtFollow', '1')).toBe(true);
     expect(parseSetting('lastGame', JSON.stringify({ type: 'singles', players: { A: ['You'], B: ['Sam'] } }))).toContain('singles');
     expect(parseSetting('lastGame', 'garbage')).toBeUndefined();
     expect(parseSetting('keepAnalysisCopy', '1')).toBe(true);
     expect(parseSetting('keepAnalysisCopy', 'x')).toBeUndefined();
     expect(parseSetting('confirmPoints', '0')).toBe(false);
     expect(parseSetting('confirmPoints', '1')).toBe(true);
+    // switches that are always on now: their stored values are not read back
+    expect(parseSetting('shuttleModel' as never, '0')).toBeUndefined();
+    expect(parseSetting('courtFollow' as never, '0')).toBeUndefined();
     expect(parseSetting('lens', 'ultra-wide')).toBe('ultra-wide');
     expect(parseSetting('lens', 'fisheye')).toBeUndefined();
     expect(parseSetting('framing', 'crop')).toBe('crop');

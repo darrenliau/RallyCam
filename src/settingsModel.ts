@@ -46,18 +46,10 @@ export interface Settings {
   quality: VideoQuality;
   /** The first-run guide has been seen. */
   guideSeen: boolean;
-  /** Try to follow the shuttle with the camera (experimental, iPhone only). */
+  /** Automatic scoring: follow the shuttle with the camera and give points (iPhone only). The stored key keeps its old name. */
   experimentalShuttle: boolean;
-  /** Use the trained shuttle model (TrackNetV3 on the Neural Engine) instead of the simple tracker, when the build has it. */
-  shuttleModel: boolean;
-  /** Show the shuttle model only the court and the air above it, so the shuttle is bigger to it. Falls back to the whole frame when the shuttle leaves the crop. */
-  cropModel: boolean;
-  /** Follow the shuttle only over the aligned court, not on the courts beside it. */
-  courtOnly: boolean;
   /** Name each shot (clear, drop, smash...) and draw a stick figure of the hit, using body pose on the players nearest the shuttle. Needs shuttle tracking. */
   shotTypes: boolean;
-  /** While recording, notice that the phone or tripod has moved and move the court with a small move (warn about a big one). */
-  courtFollow: boolean;
   /** The setup of the last game started (JSON text, see lastGame.ts), so the watch can start another one. Empty until one has been. */
   lastGame: string;
   /** Send the Apple Watch app a small live picture of the camera while the Record screen is open. */
@@ -72,12 +64,19 @@ export interface Settings {
   confirmPoints: boolean;
 }
 
-export const DEFAULT_SETTINGS: Settings = { quality: 'balanced', guideSeen: false, experimentalShuttle: false, shuttleModel: false, cropModel: true, courtOnly: true, shotTypes: true, watchPreview: true, courtFollow: true, lastGame: '', keepAnalysisCopy: false, framing: 'off', lens: 'auto', confirmPoints: true };
+export const DEFAULT_SETTINGS: Settings = { quality: 'balanced', guideSeen: false, experimentalShuttle: false, shotTypes: true, watchPreview: true, lastGame: '', keepAnalysisCopy: true, framing: 'off', lens: 'auto', confirmPoints: true };
+
+/**
+ * What used to be switches and is now always so: the trained shuttle model (the simple tracker takes over if the model cannot load),
+ * cropping its view to the court (it widens when the shuttle leaves), following only the shuttle over this court, and moving the
+ * court with small camera moves. Stored values of the old switches are ignored.
+ */
+export const ALWAYS = { shuttleModel: true, cropModel: true, courtOnly: true, courtFollow: true } as const;
 
 /** Reads one stored value back into the right type, ignoring anything unexpected. */
 export function parseSetting<K extends keyof Settings>(key: K, raw: string): Settings[K] | undefined {
   if (key === 'quality') return (raw in QUALITY ? raw : undefined) as Settings[K] | undefined;
-  if (key === 'guideSeen' || key === 'experimentalShuttle' || key === 'shuttleModel' || key === 'cropModel' || key === 'courtOnly' || key === 'shotTypes' || key === 'watchPreview' || key === 'courtFollow' || key === 'keepAnalysisCopy' || key === 'confirmPoints') return (raw === '1' ? true : raw === '0' ? false : undefined) as Settings[K] | undefined;
+  if (key === 'guideSeen' || key === 'experimentalShuttle' || key === 'shotTypes' || key === 'watchPreview' || key === 'keepAnalysisCopy' || key === 'confirmPoints') return (raw === '1' ? true : raw === '0' ? false : undefined) as Settings[K] | undefined;
   if (key === 'lastGame') return (parseLastGame(raw) ? raw : undefined) as Settings[K] | undefined;
   if (key === 'framing') return ((FRAMING_MODES as readonly string[]).includes(raw) ? raw : undefined) as Settings[K] | undefined;
   if (key === 'lens') return ((LENSES as string[]).includes(raw) ? raw : undefined) as Settings[K] | undefined;
