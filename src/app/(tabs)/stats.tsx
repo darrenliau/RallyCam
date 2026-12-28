@@ -5,12 +5,18 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { listMatches, type MatchRecord } from '../../db/matches';
 import { longestRun, rallyStats } from '../../engine/stats';
 import { Card, Stat } from '../../components/ui';
+import { ProTeaser } from '../../components/ProTeaser';
+import { canUse, FREE_STATS_GAMES, usePro } from '../../pro';
 import { colors } from '../../theme';
 
 export default function Stats() {
   const insets = useSafeAreaInsets();
-  const [matches, setMatches] = useState<MatchRecord[]>([]);
-  useFocusEffect(useCallback(() => { listMatches().then(setMatches); }, []));
+  const [all, setAll] = useState<MatchRecord[]>([]);
+  useFocusEffect(useCallback(() => { listMatches().then(setAll); }, []));
+  // Free: the latest few games (listMatches gives newest first); Pro: every game
+  const pro = usePro();
+  const allTime = canUse('longTermStats', pro);
+  const matches = allTime ? all : all.slice(0, FREE_STATS_GAMES);
 
   const done = matches.filter((m) => m.state.matchWinner);
   const wins = done.filter((m) => m.state.matchWinner === 'A').length;
@@ -36,6 +42,12 @@ export default function Stats() {
             <Stat value={String(bestRun)} label="best points in a row" />
           </View>
           {needsCheck > 0 && <Card><Text style={s.muted}>{needsCheck} automatically scored points are marked for you to check.</Text></Card>}
+          {!allTime && (
+            <>
+              <Text style={s.muted}>Your last {Math.min(FREE_STATS_GAMES, all.length)} game{Math.min(FREE_STATS_GAMES, all.length) === 1 ? '' : 's'}{all.length > FREE_STATS_GAMES ? ` of ${all.length}` : ''}.</Text>
+              {all.length > FREE_STATS_GAMES && <ProTeaser feature="longTermStats" />}
+            </>
+          )}
         </>
       )}
     </ScrollView>

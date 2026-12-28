@@ -21,6 +21,8 @@ export interface AssInput {
   fontName?: string;
   /** Leave out the shuttle cards while there is no shuttle data (see src/config.ts). */
   hideEmptyShuttle?: boolean;
+  /** The small RallyCam mark, bottom right (Free; src/pro.ts showMark). */
+  mark?: boolean;
 }
 
 const DESIGN_W = 780;
@@ -148,6 +150,13 @@ function label(c: Ctx, layer: number, a: number, b: number, text: string, pos: P
     k: 't', l: layer, a, b, x: n1(pos.x), y: n1(pos.y), s: assText(text), z: n1(size * c.k), w: opts.bold ? 1 : 0, an: opts.anchor ?? 7, c: color, sp: opts.spacing ?? 0,
     ...(opts.move ? { mx: n1(opts.move.to.x), my: n1(opts.move.to.y) } : {}),
   });
+}
+
+/** The small "RallyCam" mark in the bottom right corner, over everything else. */
+export const MARK_TEXT = 'RallyCam';
+function mark(c: Ctx, a: number, b: number, resX: number, resY: number) {
+  const size = 14;
+  label(c, 30, a, b, MARK_TEXT, { x: resX - 14 * c.k, y: resY - (size + 12) * c.k }, size, '#FFFFFF', { bold: true, anchor: 9, spacing: 0.5 });
 }
 
 // --- time segments --------------------------------------------------------------------------------------------
@@ -345,6 +354,7 @@ export function buildScene(input: AssInput): Scene {
     mapDots(c, seg.snap, colorOf, seg.start, seg.end);
     players(c, seg, map, colorOf);
   }
+  if (input.mark) mark(c, 0, durationMs, resX, resY);
   return { width: resX, height: resY, items: c.items };
 }
 
@@ -403,6 +413,8 @@ export interface LiveInput {
   shuttleMap?: ShuttleOnMap | null;
   /** The shuttle's last positions, oldest first, as fractions of the video frame. */
   trail?: { x: number; y: number }[];
+  /** The small RallyCam mark, bottom right (Free; src/pro.ts showMark). */
+  mark?: boolean;
 }
 
 /**
@@ -442,6 +454,7 @@ export function buildLiveScene(input: LiveInput): Scene {
   const newest = input.trail?.[input.trail.length - 1];
   if (newest) shuttleMarker(c, { x: newest.x * resX, y: newest.y * resY }, shuttleLabelText(snapshot?.shuttle?.speedKmh), 0, LIVE_END, resX);
   c.world = false;
+  if (input.mark) mark(c, 0, LIVE_END, resX, resY);
   return { width: resX, height: resY, items: c.items };
 }
 

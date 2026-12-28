@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { OverlayData, OverlaySnapshot } from '../analysis/overlay';
 import type { MatchConfig, Rally } from '../engine/types';
 import { assAlpha, assColor, assText, assTime, buildAss, buildLiveScene, buildScene, buildSegments, ellipse, roundRect } from './ass';
-import { replay } from '../engine/scoring';
+import { newMatch, replay } from '../engine/scoring';
 
 describe('ASS helpers', () => {
   it('formats times as h:mm:ss.cc', () => {
@@ -308,5 +308,24 @@ describe('player rings', () => {
     expect(rings.length).toBe(2);
     // the tags used to be drawn on layers 21 to 23, above the ring (the score card and the distance card still show the names)
     expect(scene.items.filter((i) => i.l >= 21 && i.l <= 23).length).toBe(0);
+  });
+});
+
+describe('the RallyCam mark', () => {
+  const config = { type: 'singles' as const, players: { A: ['Ann'], B: ['Bo'] }, bestOf: 1 as const, firstServer: 'A' as const };
+  const overlay = { version: 1 as const, frameAspect: 16 / 9, corners: null, snapshots: [] };
+  const marks = (items: { k: string; s?: string }[]) => items.filter((i) => i.k === 't' && i.s === 'RallyCam');
+  it('is in the exported overlay video when asked for, and not otherwise', () => {
+    const on = buildScene({ config, rallies: [], overlay, durationMs: 60000, mark: true });
+    const m = marks(on.items)[0] as unknown as { x: number; y: number; an: number; a: number; b: number };
+    expect(m).toMatchObject({ an: 9, a: 0, b: 60000 });
+    expect(m.x).toBeGreaterThan(on.width * 0.9); // bottom right
+    expect(m.y).toBeGreaterThan(on.height * 0.9);
+    expect(marks(buildScene({ config, rallies: [], overlay, durationMs: 60000 }).items)).toHaveLength(0);
+  });
+  it('is drawn into the video while recording when asked for', () => {
+    const state = newMatch(config);
+    expect(marks(buildLiveScene({ config, state, corners: null, frameAspect: 16 / 9, mark: true }).items)).toHaveLength(1);
+    expect(marks(buildLiveScene({ config, state, corners: null, frameAspect: 16 / 9, mark: false }).items)).toHaveLength(0);
   });
 });
