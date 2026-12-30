@@ -4,6 +4,7 @@ import type { ShuttleOnMap } from '../analysis/shuttle';
 import { COURT_LINES } from '../analysis/court';
 import { currentGame, gamesWon, serverName } from '../engine/scoring';
 import type { MatchConfig, MatchState, Rally } from '../engine/types';
+import { FAR, NEAR } from './playerColors';
 
 /**
  * Turns the overlay saved while recording into an ASS subtitle file. ASS can draw shapes and text on top of a
@@ -26,8 +27,6 @@ export interface AssInput {
 }
 
 const DESIGN_W = 780;
-const NEAR = ['#C8F04A', '#3FD6C6'];
-const FAR = ['#A98BFF', '#FF6F9A'];
 
 // --- small helpers --------------------------------------------------------------------------------------------
 

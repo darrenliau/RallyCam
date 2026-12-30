@@ -1,4 +1,5 @@
-import { COURT_L, COURT_LINES, COURT_W, type Pt } from '../analysis/court';
+import { COURT_L, COURT_LINES, COURT_W, courtMap, denormalizeCorners, type Corners, type Pt } from '../analysis/court';
+import { FAR, NEAR } from '../export/playerColors';
 import { lookAtCamera, NET_CENTRE_M, NET_POST_M, type CourtCamera, type CourtPoint } from './camera';
 import type { AnalysisScene, FrameState, PlayerColor, SceneState } from './scene';
 
@@ -56,8 +57,19 @@ export const COLORS = {
   contact: '#ffffff',
 } as const;
 
-/** The reference's player colours; "black" is drawn pink so it shows on the dark panels. */
+/** The reference's player colours; "black" is drawn pink so it shows on the dark panels. Kept for scenes without player sides. */
 export const PLAYER_HEX: Record<PlayerColor, string> = { lime: '#b6f23d', orange: '#ff8a2b', black: '#ff4fa3', blue: '#3d9bff' };
+
+/**
+ * A player's colour: the same as in the overlay drawn into the video while recording (export/playerColors.ts), by side and order,
+ * so a player looks the same in both.
+ */
+export function playerHex(scene: AnalysisScene, label: string, fallback: PlayerColor): string {
+  const p = scene.players.find((q) => q.label === label);
+  if (!p) return PLAYER_HEX[fallback];
+  const order = scene.players.filter((q) => q.side === p.side && q.index < p.index).length;
+  return (p.side === 'A' ? NEAR : FAR)[order] ?? PLAYER_HEX[fallback];
+}
 
 const STATE_HEX: Record<SceneState, string> = { RALLY: COLORS.accent, READY: '#ffffff', RECOVERY: '#ff8a2b', 'BETWEEN RALLIES': COLORS.dim };
 
@@ -101,6 +113,10 @@ export function formatClock(t: number): string {
 export function statsText(frame: FrameState): { segment: string; type: string; height: string; speed: string; net: string } {
   const s = frame.shot;
   if (!s) return { segment: '--', type: '', height: '--', speed: '--', net: '--' };
+  if (s.estimated) {
+    // a guess from where the shot was hit and came down: its numbers would look measured, so none are shown
+    return { segment: s.label, type: [s.type, 'estimated'].filter(Boolean).join(' · '), height: '--', speed: '--', net: '--' };
+  }
   const net = s.netClearance == null ? '--' : `${s.netClearance >= 0 ? '+' : ''}${s.netClearance.toFixed(2)} m`;
   return {
     segment: s.label,
@@ -155,11 +171,24 @@ export function topView(r: Rect): CourtView {
   return { toPx: (p) => ({ x: ox + p.y * s, y: oy + p.x * s }) };
 }
 
-/** The real camera's picture scaled into the video panel. */
-export function videoView(cam: CourtCamera, r: Rect): CourtView {
+/**
+ * The real camera's picture scaled into the video panel. With the court corners, a point's place on the floor comes from the corners
+ * (exact at them whatever the lens, and the same mapping as the overlay drawn while recording) and the camera model adds only its
+ * height above the floor; the camera model alone drifts near the camera with a wide lens it cannot fit exactly.
+ */
+export function videoView(cam: CourtCamera, r: Rect, corners?: Corners | null): CourtView {
   const s = Math.min(r.w / cam.width, r.h / cam.height);
   const ox = r.x + (r.w - s * cam.width) / 2, oy = r.y + (r.h - s * cam.height) / 2;
-  return { toPx: (p) => { const q = cam.project(p); return q ? { x: ox + s * q.x, y: oy + s * q.y } : null; } };
+  const map = corners ? courtMap(denormalizeCorners(corners, cam.width, cam.height)) : null;
+  const inPicture = (p: CourtPoint): Pt | null => {
+    if (!map) return cam.project(p);
+    const floor = map.toScreen(p.x / COURT_W, p.y / COURT_L);
+    if (!Number.isFinite(floor.x) || !Number.isFinite(floor.y)) return cam.project(p);
+    if (!p.z) return floor;
+    const up = cam.project(p), down = cam.project({ ...p, z: 0 });
+    return up && down ? { x: floor.x + up.x - down.x, y: floor.y + up.y - down.y } : floor;
+  };
+  return { toPx: (p) => { const q = inPicture(p); return q ? { x: ox + s * q.x, y: oy + s * q.y } : null; } };
 }
 
 /** How many of the rally's hits the top view marks (the latest). */
@@ -175,6 +204,11 @@ export interface DrawOptions {
   camera?: CourtCamera | null;
   /** True when the video frame is already in the video panel; else the panel shows the court as the camera saw it. */
   hasVideo?: boolean;
+  /**
+   * The video already has the app's own overlay drawn in (no clean copy): its rings and shuttle marks are there, so the dashboard
+   * draws none of its own on the video (they would be a second, different set).
+   */
+  bakedOverlay?: boolean;
 }
 
 // The views depend only on the layout (and the camera), so they are worked out once: on the phone the dashboard runs without a JIT.
@@ -200,9 +234,9 @@ export function drawDashboard(ctx: Ctx2D, scene: AnalysisScene, frame: FrameStat
     ctx.fillRect(0, v.y + v.h, DASH_W, DASH_H - v.y - v.h);
   }
   drawHeader(ctx, scene, frame);
-  drawVideoPanel(ctx, frame, opts);
+  drawVideoPanel(ctx, scene, frame, opts);
   drawFlight(ctx, scene, frame);
-  drawTop(ctx, frame);
+  drawTop(ctx, scene, frame);
   drawStats(ctx, frame);
   drawAudio(ctx, scene, frame);
 }
@@ -325,7 +359,7 @@ function drawHeader(ctx: Ctx2D, scene: AnalysisScene, frame: FrameState) {
   label(ctx, frame.stateLabel, pillX + pillW / 2, pillY + 11, 'bold 12px sans-serif', frame.state === 'RALLY' ? '#0a0e13' : STATE_HEX[frame.state], 'center');
 }
 
-function drawVideoPanel(ctx: Ctx2D, frame: FrameState, opts: DrawOptions) {
+function drawVideoPanel(ctx: Ctx2D, scene: AnalysisScene, frame: FrameState, opts: DrawOptions) {
   const r = LAYOUT.video;
   const cam = opts.camera;
   if (!opts.hasVideo) {
@@ -335,13 +369,13 @@ function drawVideoPanel(ctx: Ctx2D, frame: FrameState, opts: DrawOptions) {
       ctx.beginPath();
       ctx.rect(r.x, r.y, r.w, r.h);
       ctx.clip();
-      drawCourt(ctx, cached(cam, () => videoView(cam, r)), { withNet: true, lineWidth: 1 });
+      drawCourt(ctx, cached(cam, () => videoView(cam, r, scene.corners)), { withNet: true, lineWidth: 1 });
       ctx.restore();
     }
     label(ctx, 'NO VIDEO · COURT AS THE CAMERA SAW IT', r.x + r.w / 2, r.y + r.h - 16, 'bold 11px sans-serif', COLORS.dim, 'center');
   }
-  if (cam) {
-    const view = cached(cam, () => videoView(cam, r));
+  if (cam && !opts.bakedOverlay) {
+    const view = cached(cam, () => videoView(cam, r, scene.corners));
     ctx.save();
     ctx.beginPath();
     ctx.rect(r.x, r.y, r.w, r.h);
@@ -349,14 +383,15 @@ function drawVideoPanel(ctx: Ctx2D, frame: FrameState, opts: DrawOptions) {
     for (const p of frame.players) {
       const q = view.toPx({ x: p.x, y: p.y, z: 0 });
       if (!q) continue;
-      ctx.strokeStyle = PLAYER_HEX[p.color];
+      const hex = playerHex(scene, p.label, p.color);
+      ctx.strokeStyle = hex;
       ctx.lineWidth = 2;
       ctx.beginPath();
       ctx.arc(q.x, q.y, 9, 0, Math.PI * 2);
       ctx.stroke();
-      label(ctx, p.label, q.x, q.y + 18, 'bold 11px sans-serif', PLAYER_HEX[p.color], 'center');
+      label(ctx, p.label, q.x, q.y + 18, 'bold 11px sans-serif', hex, 'center');
     }
-    if (frame.shot) {
+    if (frame.shot && !frame.shot.estimated) {
       const q = view.toPx(frame.shot.shuttle);
       if (q) {
         ctx.strokeStyle = COLORS.shuttle;
@@ -381,10 +416,11 @@ function drawFlight(ctx: Ctx2D, scene: AnalysisScene, frame: FrameState) {
   for (const p of frame.players) {
     const foot = view.toPx({ x: p.x, y: p.y, z: 0 }), head = view.toPx({ x: p.x, y: p.y, z: 1.9 });
     if (!foot || !head) continue;
-    ctx.strokeStyle = PLAYER_HEX[p.color];
+    const hex = playerHex(scene, p.label, p.color);
+    ctx.strokeStyle = hex;
     ctx.lineWidth = 2;
     line(ctx, foot, head);
-    dot(ctx, head, 8, PLAYER_HEX[p.color]);
+    dot(ctx, head, 8, hex);
     label(ctx, p.label.replace('P', ''), head.x, head.y, 'bold 10px sans-serif', '#0a0e13', 'center');
   }
   const s = frame.shot;
@@ -397,11 +433,16 @@ function drawFlight(ctx: Ctx2D, scene: AnalysisScene, frame: FrameState) {
     line(ctx, view.toPx(s.shuttle), view.toPx({ ...s.shuttle, z: 0 }));
     ctx.setLineDash([]);
     ctx.strokeStyle = COLORS.shuttle;
-    ctx.lineWidth = 2.5;
+    ctx.lineWidth = s.estimated ? 1.5 : 2.5;
+    if (s.estimated) { ctx.globalAlpha = 0.6; ctx.setLineDash([6, 5]); }
     polyline(ctx, s.trail.map((p) => view.toPx(p)));
+    ctx.setLineDash([]);
     dot(ctx, view.toPx(s.shuttle), 4.5, COLORS.shuttle, '#0a0e13');
+    ctx.globalAlpha = 1;
     const q = view.toPx(s.shuttle);
-    if (q) {
+    if (q && s.estimated) {
+      label(ctx, `${s.label}  estimated`, q.x + 9, q.y - 10, '11px sans-serif', COLORS.dim);
+    } else if (q) {
       label(ctx, `${s.label}  H ${Math.max(0, s.heightM).toFixed(2)} m`, q.x + 9, q.y - 10, 'bold 11px sans-serif', COLORS.shuttle);
       if (s.netClearance != null) label(ctx, `NET ${s.netClearance >= 0 ? '+' : ''}${s.netClearance.toFixed(2)} m`, q.x + 9, q.y + 4, '10px sans-serif', COLORS.text);
     }
@@ -409,16 +450,19 @@ function drawFlight(ctx: Ctx2D, scene: AnalysisScene, frame: FrameState) {
   if (!scene.camera) label(ctx, 'NO CAMERA: COURT CORNERS MISSING', r.x + r.w / 2, r.y + r.h / 2, 'bold 12px sans-serif', COLORS.dim, 'center');
 }
 
-function drawTop(ctx: Ctx2D, frame: FrameState) {
+function drawTop(ctx: Ctx2D, scene: AnalysisScene, frame: FrameState) {
   const r = LAYOUT.top;
   panel(ctx, r, 'COURT / TOP VIEW');
   const view = cached(r, () => topView(r));
   drawCourt(ctx, view, { floor: true });
   if (frame.shot) {
     ctx.strokeStyle = COLORS.shuttle;
-    ctx.lineWidth = 2;
+    ctx.lineWidth = frame.shot.estimated ? 1.5 : 2;
+    if (frame.shot.estimated) { ctx.globalAlpha = 0.6; ctx.setLineDash([6, 5]); }
     polyline(ctx, frame.shot.trail.map((p) => view.toPx(p)));
+    ctx.setLineDash([]);
     dot(ctx, view.toPx(frame.shot.shuttle), 3.5, COLORS.shuttle);
+    ctx.globalAlpha = 1;
   }
   // the rally's latest hits, older ones fainter
   const recent = frame.contacts.slice(-TOP_CONTACTS);
@@ -430,7 +474,7 @@ function drawTop(ctx: Ctx2D, frame: FrameState) {
     label(ctx, String(c.number), q.x, q.y + 0.5, 'bold 8px sans-serif', COLORS.contact, 'center');
   });
   ctx.globalAlpha = 1;
-  for (const p of frame.players) dot(ctx, view.toPx({ x: p.x, y: p.y, z: 0 }), 5, PLAYER_HEX[p.color], '#0a0e13');
+  for (const p of frame.players) dot(ctx, view.toPx({ x: p.x, y: p.y, z: 0 }), 5, playerHex(scene, p.label, p.color), '#0a0e13');
   label(ctx, 'FAR', r.x + 12, r.y + r.h - 10, '9px sans-serif', COLORS.dim);
   label(ctx, 'NET', r.x + r.w / 2, r.y + r.h - 10, '9px sans-serif', COLORS.dim, 'center');
   label(ctx, 'NEAR', r.x + r.w - 12, r.y + r.h - 10, '9px sans-serif', COLORS.dim, 'right');

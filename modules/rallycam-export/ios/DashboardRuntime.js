@@ -230,6 +230,55 @@
   // src/analysis/court.ts
   var COURT_W = 6.1;
   var COURT_L = 13.4;
+  function squareToQuad(q) {
+    const [p0, p1, p2, p3] = q;
+    const sx = p0.x - p1.x + p2.x - p3.x;
+    const sy = p0.y - p1.y + p2.y - p3.y;
+    const dx1 = p1.x - p2.x;
+    const dx2 = p3.x - p2.x;
+    const dy1 = p1.y - p2.y;
+    const dy2 = p3.y - p2.y;
+    const den = dx1 * dy2 - dx2 * dy1;
+    let g = 0;
+    let h = 0;
+    if (Math.abs(sx) > 1e-9 || Math.abs(sy) > 1e-9) {
+      if (Math.abs(den) < 1e-9) throw new Error("Court corners are degenerate");
+      g = (sx * dy2 - dx2 * sy) / den;
+      h = (dx1 * sy - sx * dy1) / den;
+    }
+    const m = [p1.x - p0.x + g * p1.x, p3.x - p0.x + h * p3.x, p0.x, p1.y - p0.y + g * p1.y, p3.y - p0.y + h * p3.y, p0.y, g, h, 1];
+    const det = m[0] * (m[4] - m[5] * m[7]) - m[1] * (m[3] - m[5] * m[6]) + m[2] * (m[3] * m[7] - m[4] * m[6]);
+    if (!Number.isFinite(det) || Math.abs(det) < 1e-9) throw new Error("Court corners are degenerate");
+    return m;
+  }
+  function adjugate(m) {
+    const [a, b, c, d, e, f, g, h, i] = m;
+    return [e * i - f * h, c * h - b * i, b * f - c * e, f * g - d * i, a * i - c * g, c * d - a * f, d * h - e * g, b * g - a * h, a * e - b * d];
+  }
+  var apply = (m, x, y) => {
+    const w = m[6] * x + m[7] * y + m[8];
+    return { x: (m[0] * x + m[1] * y + m[2]) / w, y: (m[3] * x + m[4] * y + m[5]) / w };
+  };
+  function courtMap(c) {
+    const fwd = squareToQuad([c.farLeft, c.farRight, c.nearRight, c.nearLeft]);
+    const inv = adjugate(fwd);
+    const wAt = (p) => inv[6] * p.x + inv[7] * p.y + inv[8];
+    const wCentre = wAt(apply(fwd, 0.5, 0.5));
+    return {
+      belowHorizon: (p) => wAt(p) * wCentre > 0,
+      toScreen: (u, v) => apply(fwd, u, v),
+      toCourt: (p) => {
+        const q = apply(inv, p.x, p.y);
+        return { u: q.x, v: q.y };
+      }
+    };
+  }
+  var KEYS = ["farLeft", "farRight", "nearRight", "nearLeft"];
+  function denormalizeCorners(c, w, h) {
+    const out = {};
+    for (const k of KEYS) out[k] = { x: c[k].x * w, y: c[k].y * h };
+    return out;
+  }
   var SINGLES_SIDE = 0.46 / COURT_W;
   var SHORT_SERVICE = 1.98 / COURT_L;
   var LONG_SERVICE = 0.76 / COURT_L;
@@ -249,6 +298,10 @@
     [[0, 0.5], [1, 0.5]]
     // the net
   ];
+
+  // src/export/playerColors.ts
+  var NEAR = ["#C8F04A", "#3FD6C6"];
+  var FAR = ["#A98BFF", "#FF6F9A"];
 
   // src/rallyExport/linalg.ts
   var sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
@@ -376,7 +429,7 @@
   var toWorld = (p) => [p.x, COURT_L - p.y, p.z];
   var fromWorld = (w) => ({ x: w[0], y: COURT_L - w[1], z: w[2] });
   var PHONE_MAIN_F_OVER_W = 26 / 36;
-  var KEYS = ["farLeft", "farRight", "nearRight", "nearLeft"];
+  var KEYS2 = ["farLeft", "farRight", "nearRight", "nearLeft"];
   var CORNER_COURT = {
     farLeft: { x: 0, y: 0, z: 0 },
     farRight: { x: COURT_W, y: 0, z: 0 },
@@ -384,7 +437,7 @@
     nearLeft: { x: 0, y: COURT_L, z: 0 }
   };
   function cornerCorrespondences(c, width, height) {
-    return KEYS.map((k) => ({ court: CORNER_COURT[k], px: { x: c[k].x * width, y: c[k].y * height } }));
+    return KEYS2.map((k) => ({ court: CORNER_COURT[k], px: { x: c[k].x * width, y: c[k].y * height } }));
   }
   function floorHomography(pts) {
     const A = [];
@@ -496,8 +549,8 @@
     if (!H) return null;
     const fallback = opts.defaultFOverW ?? PHONE_MAIN_F_OVER_W;
     const solved = opts.fixedFOverW ?? focalFromHomography(H);
-    const plausible = solved != null && solved > 0.3 && solved < 4;
-    let fw = plausible ? solved : fallback;
+    const plausible2 = solved != null && solved > 0.3 && solved < 4;
+    let fw = plausible2 ? solved : fallback;
     const pose = poseFromHomography(H, fw);
     if (!pose) return null;
     const fixed = opts.fixedFOverW != null;
@@ -522,7 +575,7 @@
     const fit = levenbergMarquardt(residuals, x0, { maxIterations: 200 });
     const { R, t, fw: fBest } = unpack(fit.x);
     fw = fBest;
-    const cam0 = makeCamera(width, height, fw * width, R, t, plausible || fixed ? "solved" : "assumed", 0);
+    const cam0 = makeCamera(width, height, fw * width, R, t, plausible2 || fixed ? "solved" : "assumed", 0);
     let sum = 0;
     for (const c of all) {
       const q = cam0.project(c.court);
@@ -593,6 +646,12 @@
     contact: "#ffffff"
   };
   var PLAYER_HEX = { lime: "#b6f23d", orange: "#ff8a2b", black: "#ff4fa3", blue: "#3d9bff" };
+  function playerHex(scene2, label2, fallback) {
+    const p = scene2.players.find((q) => q.label === label2);
+    if (!p) return PLAYER_HEX[fallback];
+    const order = scene2.players.filter((q) => q.side === p.side && q.index < p.index).length;
+    return (p.side === "A" ? NEAR : FAR)[order] ?? PLAYER_HEX[fallback];
+  }
   var STATE_HEX = { RALLY: COLORS.accent, READY: "#ffffff", RECOVERY: "#ff8a2b", "BETWEEN RALLIES": COLORS.dim };
   function formatClock(t) {
     const cs = Math.max(0, Math.round(t * 100));
@@ -603,6 +662,9 @@
   function statsText(frame) {
     const s = frame.shot;
     if (!s) return { segment: "--", type: "", height: "--", speed: "--", net: "--" };
+    if (s.estimated) {
+      return { segment: s.label, type: [s.type, "estimated"].filter(Boolean).join(" \xB7 "), height: "--", speed: "--", net: "--" };
+    }
     const net = s.netClearance == null ? "--" : `${s.netClearance >= 0 ? "+" : ""}${s.netClearance.toFixed(2)} m`;
     return {
       segment: s.label,
@@ -646,11 +708,20 @@
     const oy = r.y + 26 + (inner.h - s * COURT_W) / 2;
     return { toPx: (p) => ({ x: ox + p.y * s, y: oy + p.x * s }) };
   }
-  function videoView(cam, r) {
+  function videoView(cam, r, corners) {
     const s = Math.min(r.w / cam.width, r.h / cam.height);
     const ox = r.x + (r.w - s * cam.width) / 2, oy = r.y + (r.h - s * cam.height) / 2;
+    const map = corners ? courtMap(denormalizeCorners(corners, cam.width, cam.height)) : null;
+    const inPicture = (p) => {
+      if (!map) return cam.project(p);
+      const floor = map.toScreen(p.x / COURT_W, p.y / COURT_L);
+      if (!Number.isFinite(floor.x) || !Number.isFinite(floor.y)) return cam.project(p);
+      if (!p.z) return floor;
+      const up = cam.project(p), down = cam.project({ ...p, z: 0 });
+      return up && down ? { x: floor.x + up.x - down.x, y: floor.y + up.y - down.y } : floor;
+    };
     return { toPx: (p) => {
-      const q = cam.project(p);
+      const q = inPicture(p);
       return q ? { x: ox + s * q.x, y: oy + s * q.y } : null;
     } };
   }
@@ -678,9 +749,9 @@
       ctx.fillRect(0, v.y + v.h, DASH_W, DASH_H - v.y - v.h);
     }
     drawHeader(ctx, scene2, frame);
-    drawVideoPanel(ctx, frame, opts);
+    drawVideoPanel(ctx, scene2, frame, opts);
     drawFlight(ctx, scene2, frame);
-    drawTop(ctx, frame);
+    drawTop(ctx, scene2, frame);
     drawStats(ctx, frame);
     drawAudio(ctx, scene2, frame);
   }
@@ -799,7 +870,7 @@
     ctx.strokeRect(pillX + 0.5, pillY + 0.5, pillW - 1, 21);
     label(ctx, frame.stateLabel, pillX + pillW / 2, pillY + 11, "bold 12px sans-serif", frame.state === "RALLY" ? "#0a0e13" : STATE_HEX[frame.state], "center");
   }
-  function drawVideoPanel(ctx, frame, opts) {
+  function drawVideoPanel(ctx, scene2, frame, opts) {
     const r = LAYOUT.video;
     const cam = opts.camera;
     if (!opts.hasVideo) {
@@ -809,13 +880,13 @@
         ctx.beginPath();
         ctx.rect(r.x, r.y, r.w, r.h);
         ctx.clip();
-        drawCourt(ctx, cached(cam, () => videoView(cam, r)), { withNet: true, lineWidth: 1 });
+        drawCourt(ctx, cached(cam, () => videoView(cam, r, scene2.corners)), { withNet: true, lineWidth: 1 });
         ctx.restore();
       }
       label(ctx, "NO VIDEO \xB7 COURT AS THE CAMERA SAW IT", r.x + r.w / 2, r.y + r.h - 16, "bold 11px sans-serif", COLORS.dim, "center");
     }
-    if (cam) {
-      const view = cached(cam, () => videoView(cam, r));
+    if (cam && !opts.bakedOverlay) {
+      const view = cached(cam, () => videoView(cam, r, scene2.corners));
       ctx.save();
       ctx.beginPath();
       ctx.rect(r.x, r.y, r.w, r.h);
@@ -823,14 +894,15 @@
       for (const p of frame.players) {
         const q = view.toPx({ x: p.x, y: p.y, z: 0 });
         if (!q) continue;
-        ctx.strokeStyle = PLAYER_HEX[p.color];
+        const hex = playerHex(scene2, p.label, p.color);
+        ctx.strokeStyle = hex;
         ctx.lineWidth = 2;
         ctx.beginPath();
         ctx.arc(q.x, q.y, 9, 0, Math.PI * 2);
         ctx.stroke();
-        label(ctx, p.label, q.x, q.y + 18, "bold 11px sans-serif", PLAYER_HEX[p.color], "center");
+        label(ctx, p.label, q.x, q.y + 18, "bold 11px sans-serif", hex, "center");
       }
-      if (frame.shot) {
+      if (frame.shot && !frame.shot.estimated) {
         const q = view.toPx(frame.shot.shuttle);
         if (q) {
           ctx.strokeStyle = COLORS.shuttle;
@@ -853,10 +925,11 @@
     for (const p of frame.players) {
       const foot = view.toPx({ x: p.x, y: p.y, z: 0 }), head = view.toPx({ x: p.x, y: p.y, z: 1.9 });
       if (!foot || !head) continue;
-      ctx.strokeStyle = PLAYER_HEX[p.color];
+      const hex = playerHex(scene2, p.label, p.color);
+      ctx.strokeStyle = hex;
       ctx.lineWidth = 2;
       line(ctx, foot, head);
-      dot(ctx, head, 8, PLAYER_HEX[p.color]);
+      dot(ctx, head, 8, hex);
       label(ctx, p.label.replace("P", ""), head.x, head.y, "bold 10px sans-serif", "#0a0e13", "center");
     }
     const s = frame.shot;
@@ -868,27 +941,41 @@
       line(ctx, view.toPx(s.shuttle), view.toPx({ ...s.shuttle, z: 0 }));
       ctx.setLineDash([]);
       ctx.strokeStyle = COLORS.shuttle;
-      ctx.lineWidth = 2.5;
+      ctx.lineWidth = s.estimated ? 1.5 : 2.5;
+      if (s.estimated) {
+        ctx.globalAlpha = 0.6;
+        ctx.setLineDash([6, 5]);
+      }
       polyline(ctx, s.trail.map((p) => view.toPx(p)));
+      ctx.setLineDash([]);
       dot(ctx, view.toPx(s.shuttle), 4.5, COLORS.shuttle, "#0a0e13");
+      ctx.globalAlpha = 1;
       const q = view.toPx(s.shuttle);
-      if (q) {
+      if (q && s.estimated) {
+        label(ctx, `${s.label}  estimated`, q.x + 9, q.y - 10, "11px sans-serif", COLORS.dim);
+      } else if (q) {
         label(ctx, `${s.label}  H ${Math.max(0, s.heightM).toFixed(2)} m`, q.x + 9, q.y - 10, "bold 11px sans-serif", COLORS.shuttle);
         if (s.netClearance != null) label(ctx, `NET ${s.netClearance >= 0 ? "+" : ""}${s.netClearance.toFixed(2)} m`, q.x + 9, q.y + 4, "10px sans-serif", COLORS.text);
       }
     }
     if (!scene2.camera) label(ctx, "NO CAMERA: COURT CORNERS MISSING", r.x + r.w / 2, r.y + r.h / 2, "bold 12px sans-serif", COLORS.dim, "center");
   }
-  function drawTop(ctx, frame) {
+  function drawTop(ctx, scene2, frame) {
     const r = LAYOUT.top;
     panel(ctx, r, "COURT / TOP VIEW");
     const view = cached(r, () => topView(r));
     drawCourt(ctx, view, { floor: true });
     if (frame.shot) {
       ctx.strokeStyle = COLORS.shuttle;
-      ctx.lineWidth = 2;
+      ctx.lineWidth = frame.shot.estimated ? 1.5 : 2;
+      if (frame.shot.estimated) {
+        ctx.globalAlpha = 0.6;
+        ctx.setLineDash([6, 5]);
+      }
       polyline(ctx, frame.shot.trail.map((p) => view.toPx(p)));
+      ctx.setLineDash([]);
       dot(ctx, view.toPx(frame.shot.shuttle), 3.5, COLORS.shuttle);
+      ctx.globalAlpha = 1;
     }
     const recent = frame.contacts.slice(-TOP_CONTACTS);
     recent.forEach((c, i) => {
@@ -899,7 +986,7 @@
       label(ctx, String(c.number), q.x, q.y + 0.5, "bold 8px sans-serif", COLORS.contact, "center");
     });
     ctx.globalAlpha = 1;
-    for (const p of frame.players) dot(ctx, view.toPx({ x: p.x, y: p.y, z: 0 }), 5, PLAYER_HEX[p.color], "#0a0e13");
+    for (const p of frame.players) dot(ctx, view.toPx({ x: p.x, y: p.y, z: 0 }), 5, playerHex(scene2, p.label, p.color), "#0a0e13");
     label(ctx, "FAR", r.x + 12, r.y + r.h - 10, "9px sans-serif", COLORS.dim);
     label(ctx, "NET", r.x + r.w / 2, r.y + r.h - 10, "9px sans-serif", COLORS.dim, "center");
     label(ctx, "NEAR", r.x + r.w - 12, r.y + r.h - 10, "9px sans-serif", COLORS.dim, "right");
@@ -1532,6 +1619,7 @@
       version: 1,
       session: input.session,
       video: input.video,
+      corners: input.corners,
       camera: cam ? { f: cam.f, hfovDeg: cam.hfovDeg, position: cam.position, focalSource: cam.focalSource, rmsPx: cam.rmsPx, R: cam.R, t: cam.t } : null,
       players,
       playerTracks,
@@ -1564,7 +1652,7 @@
     const players = scene2.players.flatMap((p, i) => pos[i] ? [{ label: p.label, color: p.color, side: p.side, x: pos[i].x, y: pos[i].y }] : []);
     let shot = null;
     const seg = rally ? scene2.segments.find((s) => s.rally === rally.number && t >= s.t0 && t < s.t1) : void 0;
-    if (seg && seg.samples.length) {
+    if (seg && seg.samples.length && plausible(seg)) {
       const k = Math.min(seg.samples.length - 1, Math.max(0, Math.floor((t - seg.t0) * 60)));
       const at2 = (q) => ({ x: q[1], y: q[2], z: q[3] });
       const cur = seg.samples[k];
@@ -1578,12 +1666,20 @@
         trail,
         heightM: cur[3],
         speedKmh: cur[4],
-        netClearance: crossed ? seg.netClearance : null
+        netClearance: crossed ? seg.netClearance : null,
+        estimated: seg.quality === "priors"
       };
     }
     const contacts = rally ? scene2.segments.filter((s) => s.rally === rally.number && s.t0 <= t && s.samples.length).map((s) => ({ number: s.number, x: s.samples[0][1], y: s.samples[0][2], side: s.side })) : [];
     const audioPlayhead = scene2.audio && scene2.audio.duration > 0 ? Math.max(0, Math.min(1, t / scene2.audio.duration)) : null;
     return { t, frame, state, stateLabel, rally: rally?.number ?? null, players, shot, contacts, audioPlayhead };
+  }
+  var MAX_APEX_M = 7;
+  var MAX_FLIGHT_S = 3;
+  function plausible(seg) {
+    if (seg.apexZ > MAX_APEX_M) return false;
+    if (seg.quality === "priors" && seg.t1 - seg.t0 > MAX_FLIGHT_S) return false;
+    return true;
   }
   function turningPoints(obs, t0, t1) {
     const out = [];
@@ -1639,6 +1735,10 @@
   // src/rallyExport/fromGame.ts
   function sceneFromGame({ game, video, audio, shuttle }) {
     const overlay = game.recorded.overlay;
+    const saved = overlay?.shuttleTrack;
+    if (!shuttle && saved && saved.t.length === saved.x.length && saved.t.length === saved.y.length && saved.t.length) {
+      shuttle = saved.t.map((t, i) => ({ t: t / 1e3, x: saved.x[i] * video.width, y: saved.y[i] * video.height }));
+    }
     const notes = [];
     if (!game.corners) notes.push("The court was not set for this game, so there is no 3D view of the shots.");
     if (overlay && Math.abs(overlay.frameAspect - video.width / video.height) > 0.02) {
@@ -1647,6 +1747,7 @@
     if (overlay?.framing) notes.push(`Auto-framing (${overlay.framing}) was on: if this is the framed video, the court moves in it and the 3D view will be off.`);
     if (!overlay?.snapshots.length) notes.push("Players were not tracked in this game, so no player positions are shown.");
     if (!overlay?.shots?.length) notes.push("Shot types were off in this game, so there are no shot flights.");
+    else if (!shuttle?.length) notes.push("Where the shuttle was in the picture was not saved for this game (games from before this version), so the shot flights are estimates.");
     const scene2 = buildScene({
       session: game.session.slice(0, 12).toUpperCase(),
       video,
@@ -1666,6 +1767,7 @@
   // src/rallyExport/runtime.ts
   var STRING_SEPARATOR = "";
   var scene = null;
+  var bakedOverlay = false;
   var camera = null;
   var recorder = new DrawListRecorder();
   var RallyDash = {
@@ -1679,6 +1781,7 @@
       });
       scene = built.scene;
       camera = sceneCamera(scene);
+      bakedOverlay = !!game.render?.bakedOverlay;
       return JSON.stringify({
         notes: built.notes,
         rallies: scene.rallies.map((r) => ({ number: r.number, start: r.start, end: r.end })),
@@ -1692,7 +1795,7 @@
     frame(t) {
       if (!scene) throw new Error("RallyDash.load first.");
       recorder.reset();
-      drawDashboard(recorder, scene, frameAt(scene, t), { camera, hasVideo: true });
+      drawDashboard(recorder, scene, frameAt(scene, t), { camera, hasVideo: true, bakedOverlay });
       return recorder.length;
     },
     ops() {

@@ -52,6 +52,11 @@ export interface OverlayData {
   framing?: 'crop' | 'lens';
   /** The named shots, when shot types were on. */
   shots?: ShotRecord[];
+  /**
+   * Where the live tracker saw the shuttle in the picture, for building real 3D flights afterwards (the rally analysis video):
+   * times in ms on the video clock, positions as fractions of the recorded frame, at most about 30 a second. Saved from this version on.
+   */
+  shuttleTrack?: { t: number[]; x: number[]; y: number[] };
 }
 
 /** A snapshot older than this is not shown (the tracker was off or lost everyone). */

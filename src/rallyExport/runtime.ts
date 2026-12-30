@@ -24,6 +24,7 @@ import { frameAt, sceneCamera, type AnalysisScene } from './scene';
 export const STRING_SEPARATOR = '\u0001';
 
 let scene: AnalysisScene | null = null;
+let bakedOverlay = false;
 let camera: ReturnType<typeof sceneCamera> = null;
 const recorder = new DrawListRecorder();
 
@@ -38,6 +39,7 @@ export const RallyDash = {
     });
     scene = built.scene;
     camera = sceneCamera(scene);
+    bakedOverlay = !!game.render?.bakedOverlay;
     return JSON.stringify({
       notes: built.notes,
       rallies: scene.rallies.map((r) => ({ number: r.number, start: r.start, end: r.end })),
@@ -53,7 +55,7 @@ export const RallyDash = {
   frame(t: number): number {
     if (!scene) throw new Error('RallyDash.load first.');
     recorder.reset();
-    drawDashboard(recorder, scene, frameAt(scene, t), { camera, hasVideo: true });
+    drawDashboard(recorder, scene, frameAt(scene, t), { camera, hasVideo: true, bakedOverlay });
     return recorder.length;
   },
 

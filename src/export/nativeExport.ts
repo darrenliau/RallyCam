@@ -51,6 +51,8 @@ export async function exportAnalysisVideo(opts: {
   videoUri: string;
   /** Where the sound comes from if `videoUri` has none (the main video, when making it from a clean copy). */
   soundUri?: string | null;
+  /** `videoUri` already has the app's overlay drawn in (it is not the clean copy): the dashboard draws no rings of its own on it. */
+  bakedOverlay?: boolean;
   match: MatchRecord;
   overlay: OverlayData | null;
   from?: number;
@@ -60,7 +62,7 @@ export async function exportAnalysisVideo(opts: {
   if (!RallyCamExport?.exportAnalysis) throw new Error('This build cannot make the analysis video yet; install a newer one.');
   const gameFile = new File(Paths.cache, `${opts.match.id}.analysis-game.json`);
   gameFile.create({ overwrite: true });
-  gameFile.write(JSON.stringify(buildGameExport(opts.match, opts.overlay)));
+  gameFile.write(JSON.stringify({ ...buildGameExport(opts.match, opts.overlay), render: { bakedOverlay: !!opts.bakedOverlay } }));
   const out = new File(Paths.cache, `${opts.match.id}-analysis.mp4`);
   const sub = RallyCamExport.addListener('onProgress', (e) => opts.onProgress(e.progress));
   try {
