@@ -16,6 +16,7 @@ import { buildAss } from '../../export/ass';
 import { cancelExport, canExportAnalysisOnDevice, canExportOnDevice, canExportRalliesOnDevice, exportAnalysisVideo, exportRallyVideo, exportVideoWithOverlay, type RallyVideoKind } from '../../export/nativeExport';
 import { canUse, showMark, usePro } from '../../pro';
 import { ProTeaser } from '../../components/ProTeaser';
+import { SaveToPhotos } from '../../components/SaveToPhotos';
 import { baseName, shareGameData, shareOverlayFile, shareVideoFile } from '../../export/shareFiles';
 import { analysisVideoUriFor, extensionOf, fileBytes, fileExists, formatBytes, keepFile, removeFile, shuttleLogUriFor, videosFolderStats } from '../../export/storage';
 import * as Sharing from 'expo-sharing';
@@ -279,6 +280,7 @@ export default function MatchReview() {
             <>
               <Text style={s.muted}>The overlay is part of this video.{match.overlayVideoUri !== match.videoUri ? ' The original video without it is kept too.' : ''}</Text>
               <Button label="Share video with overlay" onPress={() => Sharing.shareAsync(match.overlayVideoUri!, { mimeType: 'video/mp4', dialogTitle: 'Game video with overlay' }).catch(() => {})} />
+              <SaveToPhotos uri={match.overlayVideoUri!} />
             </>
           ) : (
             <>
@@ -323,6 +325,7 @@ export default function MatchReview() {
                   {rallyMade.skipped.length ? ` Left out (no end time): point${rallyMade.skipped.length > 1 ? 's' : ''} ${rallyMade.skipped.join(', ')}.` : ''}
                 </Text>
                 <Button label="Share" onPress={() => Sharing.shareAsync(rallyMade.uri, { mimeType: 'video/mp4', dialogTitle: rallyMade.what }).catch(() => {})} />
+                <SaveToPhotos key={rallyMade.uri} uri={rallyMade.uri} />
               </>
             )}
             {rallyError && <Text style={[s.muted, { color: colors.red }]}>Could not make it: {rallyError}</Text>}
@@ -370,6 +373,7 @@ export default function MatchReview() {
               <>
                 <Text style={s.muted}>Made for {analysisMade.what}.{analysisMade.notes.length ? ` ${analysisMade.notes.join(' ')}` : ''}</Text>
                 <Button label="Share analysis video" onPress={() => Sharing.shareAsync(analysisMade.uri, { mimeType: 'video/mp4', dialogTitle: 'Rally analysis video' }).catch(() => {})} />
+                <SaveToPhotos key={analysisMade.uri} uri={analysisMade.uri} />
               </>
             )}
             {analysisError && <Text style={[s.muted, { color: colors.red }]}>Could not make it: {analysisError}</Text>}
@@ -386,6 +390,7 @@ export default function MatchReview() {
           </Text>
           <View style={{ flexDirection: 'row', gap: 8 }}>
             <Button kind="ghost" label="Share video" style={{ flex: 1 }} onPress={() => shareVideoFile(match.videoUri!).catch(() => {})} />
+            <View style={{ flex: 1 }}><SaveToPhotos uri={match.videoUri!} /></View>
             <Button
               kind="ghost"
               label="Share overlay"
@@ -474,6 +479,7 @@ export default function MatchReview() {
             {formatBytes(fileBytes(analysisVideoUriFor(match.id)))}. The same game with no score or tags drawn on it, at 960 pixels wide, for checking shuttle tracking on a computer.
           </Text>
           <Button kind="ghost" label="Share clean copy" onPress={() => Sharing.shareAsync(analysisVideoUriFor(match.id), { mimeType: 'video/mp4', dialogTitle: 'Clean copy for analysis' }).catch(() => {})} />
+          <SaveToPhotos uri={analysisVideoUriFor(match.id)} />
           <Button kind="ghost" label="Delete clean copy" onPress={() => { removeFile(analysisVideoUriFor(match.id)); reload(); }} />
         </Card>
       )}
