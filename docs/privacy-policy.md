@@ -23,7 +23,11 @@ computer) if you have backups turned on; Apple handles those under its own terms
 
 ## Camera and microphone
 RallyCam uses the camera to film your games and find the players and the shuttle, and the microphone to record the sound with the
-video. Pictures and sound are analysed on your phone only. RallyCam does not use your photo library or your location.
+video. Pictures and sound are analysed on your phone only. RallyCam does not use your location.
+
+## Photos
+RallyCam never reads your photo library. When you tap **Save to Photos**, iOS asks you once to let RallyCam *add* to Photos, and the
+video you chose is copied there. You can change this in Settings > RallyCam > Photos.
 
 ## Apple Watch
 If you use the RallyCam watch app, your iPhone sends it the score and a small live picture of the camera, and the watch sends back

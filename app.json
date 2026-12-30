@@ -85,6 +85,13 @@
           "resizeMode": "contain",
           "backgroundColor": "#0B1210"
         }
+      ],
+      [
+        "expo-media-library",
+        {
+          "photosPermission": false,
+          "savePhotosPermission": "RallyCam saves the videos you choose to your photo library. It does not read your photos."
+        }
       ]
     ],
     "description": "Record your badminton games and get the score, rally clips and player stats built into the video."
