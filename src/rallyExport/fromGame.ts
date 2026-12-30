@@ -23,6 +23,11 @@ export interface GameScene {
 
 export function sceneFromGame({ game, video, audio, shuttle }: GameSceneInput): GameScene {
   const overlay = game.recorded.overlay;
+  // the shuttle as the live tracker saw it while recording, when the game saved it and no other track was given
+  const saved = overlay?.shuttleTrack;
+  if (!shuttle && saved && saved.t.length === saved.x.length && saved.t.length === saved.y.length && saved.t.length) {
+    shuttle = saved.t.map((t, i) => ({ t: t / 1000, x: saved.x[i] * video.width, y: saved.y[i] * video.height }));
+  }
   const notes: string[] = [];
   if (!game.corners) notes.push('The court was not set for this game, so there is no 3D view of the shots.');
   if (overlay && Math.abs(overlay.frameAspect - video.width / video.height) > 0.02) {
@@ -31,6 +36,7 @@ export function sceneFromGame({ game, video, audio, shuttle }: GameSceneInput): 
   if (overlay?.framing) notes.push(`Auto-framing (${overlay.framing}) was on: if this is the framed video, the court moves in it and the 3D view will be off.`);
   if (!overlay?.snapshots.length) notes.push('Players were not tracked in this game, so no player positions are shown.');
   if (!overlay?.shots?.length) notes.push('Shot types were off in this game, so there are no shot flights.');
+  else if (!shuttle?.length) notes.push('Where the shuttle was in the picture was not saved for this game (games from before this version), so the shot flights are estimates.');
 
   const scene = buildScene({
     session: game.session.slice(0, 12).toUpperCase(),

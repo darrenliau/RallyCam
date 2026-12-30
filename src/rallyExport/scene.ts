@@ -20,6 +20,11 @@ export interface AnalysisScene {
     R: CourtCamera['R']; t: CourtCamera['t'];
   } | null;
   players: ScenePlayer[];
+  /**
+   * Court corners as fractions of the video frame. Floor positions are put on the video through them (the same mapping as the
+   * overlay drawn while recording), which is exact at the corners whatever the lens; the camera model adds only the height.
+   */
+  corners: Corners | null;
   /** Floor positions over time, court metres, one entry per player (null = not seen). */
   playerTracks: { t: number; pos: ({ x: number; y: number } | null)[] }[];
   rallies: { number: number; start: number; end: number; winner?: Side }[];
@@ -202,6 +207,7 @@ export function buildScene(input: SceneInput): AnalysisScene {
     version: 1,
     session: input.session,
     video: input.video,
+    corners: input.corners,
     camera: cam ? { f: cam.f, hfovDeg: cam.hfovDeg, position: cam.position, focalSource: cam.focalSource, rmsPx: cam.rmsPx, R: cam.R, t: cam.t } : null,
     players,
     playerTracks,
@@ -244,6 +250,11 @@ export interface FrameState {
     speedKmh: number;
     /** Shown once the shuttle has passed the net. */
     netClearance: number | null;
+    /**
+     * No sightings of the shuttle backed this flight: it is a guess from where it was hit and came down. Drawn as a guess, with no
+     * height, speed or net clearance.
+     */
+    estimated: boolean;
   } | null;
   /** Where each hit of the current rally so far was made, numbered (the small markers on the top view). */
   contacts: { number: number; x: number; y: number; side: Side }[];
@@ -271,7 +282,7 @@ export function frameAt(scene: AnalysisScene, t: number): FrameState {
 
   let shot: FrameState['shot'] = null;
   const seg = rally ? scene.segments.find((s) => s.rally === rally.number && t >= s.t0 && t < s.t1) : undefined;
-  if (seg && seg.samples.length) {
+  if (seg && seg.samples.length && plausible(seg)) {
     const k = Math.min(seg.samples.length - 1, Math.max(0, Math.floor((t - seg.t0) * 60)));
     const at = (q: Segment['samples'][number]): CourtPoint => ({ x: q[1], y: q[2], z: q[3] });
     const cur = seg.samples[k];
@@ -280,6 +291,7 @@ export function frameAt(scene: AnalysisScene, t: number): FrameState {
     shot = {
       label: seg.label, type: seg.type, quality: seg.quality, shuttle: at(cur), trail,
       heightM: cur[3], speedKmh: cur[4], netClearance: crossed ? seg.netClearance : null,
+      estimated: seg.quality === 'priors',
     };
   }
 
@@ -290,6 +302,20 @@ export function frameAt(scene: AnalysisScene, t: number): FrameState {
 
   const audioPlayhead = scene.audio && scene.audio.duration > 0 ? Math.max(0, Math.min(1, t / scene.audio.duration)) : null;
   return { t, frame, state, stateLabel, rally: rally?.number ?? null, players, shot, contacts, audioPlayhead };
+}
+
+/** Highest a shuttle goes in play (a very high serve or lift), and longest one is in the air between hits. */
+export const MAX_APEX_M = 7;
+export const MAX_FLIGHT_S = 3;
+
+/**
+ * A flight that could happen. A guessed flight (no sightings) between hits far apart in time must climb very high to take that long,
+ * and a fit to a few stray sightings can do the same: such arcs are not drawn (the hit markers stay).
+ */
+export function plausible(seg: Segment): boolean {
+  if (seg.apexZ > MAX_APEX_M) return false;
+  if (seg.quality === 'priors' && seg.t1 - seg.t0 > MAX_FLIGHT_S) return false;
+  return true;
 }
 
 /** Picture positions where the sightings turn sharply: places a hit the video missed may be. Strongest turns first. */

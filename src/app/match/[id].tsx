@@ -101,6 +101,8 @@ export default function MatchReview() {
         videoUri, match, overlay,
         // clean copies recorded before they had sound take it from the main video (same start, same clock)
         soundUri: videoUri !== match.videoUri ? match.videoUri : null,
+        // without a clean copy, the video has the app's overlay drawn in already: no second set of rings on it
+        bakedOverlay: videoUri !== clean,
         from: r ? Math.max(0, r.startMs! / 1000 - 2) : 0,
         to: r ? r.endMs! / 1000 + 2 : 0,
         onProgress: setAnalysis,

@@ -13,6 +13,11 @@ import type { GameUpload } from '../serverAnalysis/results';
 export interface GameExport extends Omit<GameUpload, 'corners'> {
   /** Court corners as fractions of the video frame; null when the court was never set (the worker cannot use the game then). */
   corners: Corners | null;
+  /**
+   * How a video made from this file is drawn, when the phone makes one. `bakedOverlay`: the video already has the app's overlay
+   * drawn in (no clean copy), so the analysis video adds no rings or shuttle marks of its own on it.
+   */
+  render?: { bakedOverlay?: boolean };
   recorded: {
     app: 'RallyCam';
     createdAt: number;

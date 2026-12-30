@@ -502,6 +502,22 @@ export default function Record() {
   const undoneAuto = useRef(0);
   // when the camera first saw the shuttle in the rally being played, ms on the video clock (see the shuttle loop)
   const playStartRef = useRef<number | null>(null);
+  // Where the shuttle was seen in the picture, for real 3D flights in the analysis video afterwards (OverlayData.shuttleTrack).
+  // Camera times become video times by the smallest gap seen between a sighting's camera time and when it arrived here (the event
+  // with the least delay), so the track lines up with the video to within a frame or two.
+  const shuttleTrack = useRef<{ t: number[]; x: number[]; y: number[] }>({ t: [], x: [], y: [] });
+  const camToVideoMs = useRef<number | null>(null);
+  const keepSighting = (camT: number, x: number, y: number) => {
+    if (!recordingStarted.current) return;
+    const gap = Date.now() - startedAt.current - camT * 1000;
+    if (camToVideoMs.current == null || gap < camToVideoMs.current) camToVideoMs.current = gap;
+    const t = Math.round(camT * 1000 + camToVideoMs.current);
+    const tr = shuttleTrack.current;
+    if (t < 0 || (tr.t.length && t - tr.t[tr.t.length - 1] < 33)) return; // at most about 30 a second
+    tr.t.push(t);
+    tr.x.push(Math.round(x * 1e4) / 1e4);
+    tr.y.push(Math.round(y * 1e4) / 1e4);
+  };
   const takePlayStart = (): number | undefined => {
     const v = playStartRef.current;
     playStartRef.current = null;
@@ -571,7 +587,7 @@ export default function Record() {
       const e = { ...raw, frames: raw.frames.map((f) => (f.x !== undefined && f.y !== undefined && f.z ? { t: f.t, ...pointToReference({ x: f.x, y: f.y }, f.z) } : f)) };
       lastShuttleT.current = e.frames[e.frames.length - 1].t;
       modelMs.current = e.predictMs;
-      for (const sample of modelFilter.push(e.frames)) estimator.push(sample);
+      for (const sample of modelFilter.push(e.frames)) { estimator.push(sample); keepSighting(sample.t, sample.x, sample.y); }
       const full = cropGuard.push(regionRef.current ? e.frames.map((f) => (f.x !== undefined && f.y !== undefined && !regionRef.current!(f.x, f.y) ? { t: f.t } : f)) : e.frames);
       if (full !== viewFull.current) { viewFull.current = full; native.setShuttleModelFull(full); }
     });
@@ -670,6 +686,7 @@ export default function Record() {
       if (e.x != null && e.y != null && (e.misses ?? 0) === 0) {
         const p = pointToReference({ x: e.x, y: e.y }, e.z);   // lens zoom: the camera reports in the zoomed picture
         estimator.push({ t: e.tTrack ?? e.t, x: p.x, y: p.y });
+        keepSighting(e.tTrack ?? e.t, p.x, p.y);
       }
     });
     const id = setInterval(() => {
@@ -997,6 +1014,7 @@ export default function Record() {
         corners: cornersToFrame(corners, { frameAspect: FRAME_ASPECT, screenW: width, screenH: height }),
         snapshots: snapshots.current,
         ...(shotRecords.current.length ? { shots: shotRecords.current } : {}),
+        ...(shuttleTrack.current.t.length ? { shuttleTrack: shuttleTrack.current } : {}),
         ...(framingOn && (cameraFraming === 'crop' || cameraFraming === 'lens') ? { framing: cameraFraming } : {}),
       });
     }
