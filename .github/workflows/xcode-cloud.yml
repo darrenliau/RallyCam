@@ -2,7 +2,7 @@
 # workflows to find the id to store. Run it from the Actions tab, or through the GitHub API (workflow_dispatch).
 # Secrets (Settings > Secrets and variables > Actions): ASC_KEY_ID, ASC_ISSUER_ID, ASC_PRIVATE_KEY (the .p8 file's text) and
 # XCODE_CLOUD_WORKFLOW_ID (from a "list" run). See .github/scripts/xcode_cloud.py.
-name: Xcode Cloud
+name: Start Xcode Cloud build
 
 on:
   workflow_dispatch:
@@ -20,7 +20,9 @@ permissions:
   contents: read
 
 jobs:
-  xcode-cloud:
+  start-xcode-cloud-build:
+    # shown as the check on commits: named so it cannot be mistaken for Apple's own Xcode Cloud check
+    name: Start Xcode Cloud build
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
